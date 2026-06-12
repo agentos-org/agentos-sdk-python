@@ -1,0 +1,485 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Mapping
+
+import httpx
+
+from agentos_sdk.clients.agentkit import AgentKitClient
+from agentos_sdk.clients.appkit import AppKitClient
+from agentos_sdk.clients.cronkit import CronKitClient
+from agentos_sdk.clients.modelkit import ModelKitClient
+from agentos_sdk.clients.systemkit import SystemKitClient
+from agentos_sdk.clients.toolkit import ToolKitClient
+from agentos_sdk.handlers import AgentMessageHandler, AgentOSEventHandler, ToolReturn
+from agentos_sdk.transport import ApiClient, ApiError
+
+
+@dataclass(frozen=True)
+class _AppAuthKey:
+    bundle_id: str
+    app_group_id: str | None = None
+
+
+@dataclass
+class _AppAuthContext:
+    key: _AppAuthKey
+    token: str
+
+
+class AgentOSSDK:
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        connect_timeout: float = 5.0,
+        receive_timeout: float = 10.0,
+        api_client: ApiClient | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.api_client = api_client or ApiClient(
+            base_url=base_url,
+            connect_timeout=connect_timeout,
+            receive_timeout=receive_timeout,
+            http_client=http_client,
+        )
+        self.systemKit = SystemKitClient(self.api_client)
+        self.appKit = AppKitClient(self.api_client)
+        self.agentKit = AgentKitClient(self.api_client)
+        self.cronKit = CronKitClient(self.api_client)
+        self.modelKit = ModelKitClient(self.api_client)
+        self.toolKit = ToolKitClient(self.api_client)
+        self._tokens: dict[_AppAuthKey, str] = {}
+        self._token_contexts: dict[str, _AppAuthKey] = {}
+        self._refresh_locks: dict[_AppAuthKey, asyncio.Lock] = {}
+        self._active_key: _AppAuthKey | None = None
+        self.agentos = AgentOSModule(self)
+        self.agentkit = AgentKitModule(self)
+        self.cronkit = CronKitModule(self)
+        self.modelkit = ModelKitModule(self)
+        self.toolkit = ToolKitModule(self)
+
+    async def __aenter__(self) -> AgentOSSDK:
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self.api_client.aclose()
+
+    async def dispose(self) -> None:
+        await self.aclose()
+
+    async def register_bundle(self, bundle: Mapping[str, Any]) -> dict[str, Any]:
+        info = await self.appKit.register_bundle(bundle)
+        key = _AppAuthKey(bundle_id=bundle["bundleId"], app_group_id=bundle.get("appGroupId"))
+        self._cache_token(key, info["token"], activate=True)
+        return info
+
+    async def _require_auth_context(self) -> _AppAuthContext:
+        if self._active_key is None:
+            raise RuntimeError("Bearer token is not set. Call agentos.register_bundle() first.")
+        token = self._tokens.get(self._active_key)
+        if not token:
+            raise RuntimeError("Bearer token is not set. Call agentos.register_bundle() first.")
+        return _AppAuthContext(self._active_key, token)
+
+    async def _with_app_auth_retry(self, action: Callable[[str], Awaitable[Any]]) -> Any:
+        context = await self._require_auth_context()
+        try:
+            return await action(context.token)
+        except Exception as error:
+            if not self._should_recover_app_auth(error):
+                raise
+            refreshed = await self._refresh_app_token(context, context.token)
+            return await action(refreshed)
+
+    def _cache_token(self, key: _AppAuthKey, token: str, *, activate: bool) -> None:
+        previous = self._tokens.get(key)
+        if previous and previous != token:
+            self._token_contexts.pop(previous, None)
+        self._tokens[key] = token
+        self._token_contexts[token] = key
+        if activate:
+            self._active_key = key
+
+    async def _refresh_app_token(self, context: _AppAuthContext, failed_token: str) -> str:
+        key = self._token_contexts.get(failed_token, context.key)
+        current = self._tokens.get(key)
+        if current and current != failed_token:
+            return current
+        lock = self._refresh_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            current = self._tokens.get(key)
+            if current and current != failed_token:
+                return current
+            self._tokens.pop(key, None)
+            self._token_contexts.pop(failed_token, None)
+            bundle: dict[str, Any] = {"bundleId": key.bundle_id}
+            if key.app_group_id:
+                bundle["appGroupId"] = key.app_group_id
+            info = await self.appKit.register_bundle(bundle)
+            self._cache_token(key, info["token"], activate=False)
+            return info["token"]
+
+    def _should_recover_app_auth(self, error: Exception) -> bool:
+        if isinstance(error, ApiError) and error.status in {401, 403}:
+            return True
+        text = _collect_error_text(error).lower()
+        return any(
+            marker in text
+            for marker in ["invalid app token", "token expired", "unauthorized", "forbidden", "auth"]
+        )
+
+
+class AgentOSModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def get_version(self) -> dict[str, Any]:
+        return await self._sdk.systemKit.get_version()
+
+    async def get_root(self) -> dict[str, Any]:
+        return await self._sdk.systemKit.get_root()
+
+    async def get_ready(self) -> dict[str, Any]:
+        return await self._sdk.systemKit.get_ready()
+
+    async def register_bundle(self, bundle: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk.register_bundle(bundle)
+
+    async def subscribe(self, handler: AgentOSEventHandler) -> None:
+        context = await self._sdk._require_auth_context()
+        try:
+            async for event in self._sdk.appKit.subscribe(context.token):
+                data = json.loads(event.data)
+                if event.event == "welcome":
+                    await _call_handler(handler, "on_welcome", "onWelcome", data)
+                elif event.event == "callApp":
+                    await _call_handler(handler, "on_call_app", "onCallApp", data)
+                elif event.event == "error":
+                    await _call_handler(
+                        handler,
+                        "on_error",
+                        "onError",
+                        RuntimeError(str(data.get("error", data))),
+                    )
+            await _call_handler(handler, "on_done", "onDone")
+        except Exception as error:
+            await _call_handler(handler, "on_error", "onError", error)
+
+    getVersion = get_version
+    getRoot = get_root
+    getReady = get_ready
+    registerBundle = register_bundle
+
+
+class CronKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def get_task(self, *, cron_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.get_task(token, cron_id)
+        )
+
+    async def list_tasks(
+        self,
+        *,
+        enabled: bool | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.list_tasks(
+                token, enabled=enabled, offset=offset, limit=limit
+            )
+        )
+
+    async def create_task(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.create_task(token, request)
+        )
+
+    async def update_task(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.update_task(token, request)
+        )
+
+    async def delete_task(self, *, cron_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.delete_task(token, cron_id)
+        )
+
+    async def enable_task(self, *, cron_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.enable_task(token, cron_id)
+        )
+
+    async def disable_task(self, *, cron_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.disable_task(token, cron_id)
+        )
+
+    async def run_task_now(self, *, cron_id: str, scheduled_at=None) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.run_task_now(token, cron_id, scheduled_at)
+        )
+
+    async def get_run(self, *, run_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.get_run(token, run_id)
+        )
+
+    async def list_runs(self, **options) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.list_runs(token, **options)
+        )
+
+    async def list_run_messages(
+        self, *, run_id: str, offset: int | None = None, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.list_run_messages(
+                token, run_id, offset=offset, limit=limit
+            )
+        )
+
+    async def delete_run(self, *, run_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.cronKit.delete_run(token, run_id)
+        )
+
+    getTask = get_task
+    listTasks = list_tasks
+    createTask = create_task
+    updateTask = update_task
+    deleteTask = delete_task
+    enableTask = enable_task
+    disableTask = disable_task
+    runTaskNow = run_task_now
+    getRun = get_run
+    listRuns = list_runs
+    listRunMessages = list_run_messages
+    deleteRun = delete_run
+
+
+class AgentKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def get_agent(self, *, agent_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.get_agent(token, agent_id)
+        )
+
+    async def create_agent(self, *, agent: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.create_agent(token, agent)
+        )
+
+    async def update_agent(
+        self, *, agent_id: str, agent: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.update_agent(token, agent_id, agent)
+        )
+
+    async def delete_agent(self, *, agent_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.delete_agent(token, agent_id)
+        )
+
+    async def init_session(
+        self, *, agent_id: str | None = None, capability: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.init_session(
+                token, agent_id=agent_id, capability=capability
+            )
+        )
+
+    async def init_simple(self, *, simple_capability: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.init_simple(token, simple_capability)
+        )
+
+    async def chat(
+        self, session: Mapping[str, Any], user_task: Mapping[str, Any], handler: AgentMessageHandler
+    ) -> None:
+        session_id = session["sessionId"]
+        try:
+            stream = await self._sdk._with_app_auth_retry(
+                lambda token: _identity(self._sdk.agentKit.chat(token, session_id, user_task))
+            )
+            async for event in stream:
+                data = json.loads(event.data)
+                if event.event == "message":
+                    await _call_handler(handler, "on_message", "onMessage", session_id, data)
+                elif event.event == "chunk":
+                    await _call_handler(handler, "on_chunk", "onChunk", session_id, data)
+                elif event.event == "functionCall":
+                    await self._handle_function_call(session_id, data, handler)
+            await _call_handler(handler, "on_done", "onDone")
+        except Exception as error:
+            await _call_handler(handler, "on_error", "onError", error)
+
+    async def chat_simple(self, *, session_id: str, user_task: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.chat_simple(token, session_id, user_task)
+        )
+
+    async def history(self, *, session_id: str) -> list[Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.history(token, session_id)
+        )
+
+    async def stop(self, *, session_id: str, task_id: str | None = None) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.stop(token, session_id, task_id)
+        )
+
+    async def clear(self, *, session_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.clear(token, session_id)
+        )
+
+    async def callback(
+        self, *, session_id: str, tool_return: Mapping[str, Any] | ToolReturn
+    ) -> dict[str, Any]:
+        body = tool_return.to_json() if isinstance(tool_return, ToolReturn) else dict(tool_return)
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.callback(token, session_id, body)
+        )
+
+    async def stream_callback(
+        self, *, session_id: str, event_tool_return: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.stream_callback(token, session_id, event_tool_return)
+        )
+
+    async def _handle_function_call(
+        self, default_session_id: str, payload: Mapping[str, Any], handler: AgentMessageHandler
+    ) -> None:
+        function_call = payload["functionCall"]
+        session_id = payload.get("sessionId") or default_session_id
+        is_stream = (
+            payload.get("stream") is True
+            or payload.get("isStream") is True
+            or function_call.get("stream") is True
+            or function_call.get("isStream") is True
+        )
+        if is_stream:
+            pending = []
+
+            def on_tool_return(event_tool_return: dict[str, Any]) -> None:
+                pending.append(
+                    self.stream_callback(session_id=session_id, event_tool_return=event_tool_return)
+                )
+
+            await _call_handler(
+                handler,
+                "on_stream_function_call",
+                "onStreamFunctionCall",
+                session_id,
+                function_call,
+                on_tool_return,
+            )
+            if pending:
+                await asyncio.gather(*pending)
+            return
+        tool_return = await _call_handler(
+            handler, "on_function_call", "onFunctionCall", session_id, function_call
+        )
+        await self.callback(session_id=session_id, tool_return=tool_return)
+
+    getAgent = get_agent
+    createAgent = create_agent
+    updateAgent = update_agent
+    deleteAgent = delete_agent
+    initSession = init_session
+    initSimple = init_simple
+    chatSimple = chat_simple
+    streamCallback = stream_callback
+
+
+class ModelKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    @property
+    def chat(self):
+        return self._sdk.modelKit.chat
+
+    @property
+    def embedding(self):
+        return self._sdk.modelKit.embedding
+
+    @property
+    def asr(self):
+        return self._sdk.modelKit.asr
+
+    @property
+    def tts(self):
+        return self._sdk.modelKit.tts
+
+    async def list_models(self) -> list[dict[str, Any]]:
+        return await self._sdk.modelKit.list_models()
+
+    async def list_models_by_task(self, task: str) -> list[dict[str, Any]]:
+        return await self._sdk.modelKit.list_models_by_task(task)
+
+    listModels = list_models
+    listModelsByTask = list_models_by_task
+
+
+class ToolKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def list_tool(self, all: str | None = None) -> list[dict[str, Any]]:
+        return await self._sdk.toolKit.list_tool(all)
+
+    async def load_tool(self, tool_id: str):
+        return await self._sdk.toolKit.load_tool(tool_id)
+
+    def subscribe_tool_events(self, daemon_api_key: str, snapshot: bool = True):
+        return self._sdk.toolKit.subscribe_tool_events(daemon_api_key, snapshot)
+
+    listTool = list_tool
+    loadTool = load_tool
+    subscribeToolEvents = subscribe_tool_events
+
+
+async def _identity(value: Any) -> Any:
+    return value
+
+
+async def _call_handler(
+    handler: Any, snake_name: str, camel_name: str, *args: Any, **kwargs: Any
+) -> Any:
+    method = getattr(handler, snake_name, None)
+    base_method = getattr(type(handler), snake_name, None)
+    if method is None or base_method is getattr(AgentMessageHandler, snake_name, object()):
+        method = getattr(handler, camel_name, None)
+    return await method(*args, **kwargs)
+
+
+def _collect_error_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, ApiError):
+        return f"{value} {_collect_error_text(value.data)}"
+    if isinstance(value, BaseException):
+        return str(value)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Mapping):
+        return " ".join(_collect_error_text(item) for item in value.values())
+    if isinstance(value, list):
+        return " ".join(_collect_error_text(item) for item in value)
+    return str(value)
