@@ -11,6 +11,7 @@ import httpx
 class SseEvent:
     event: str
     data: str
+    id: str | None = None
 
 
 class ApiError(Exception):
@@ -138,33 +139,52 @@ class ApiClient:
 
 async def iter_sse(response: httpx.Response) -> AsyncIterator[SseEvent]:
     buffer: list[str] = []
-    async for line in response.aiter_lines():
-        buffer.append(line)
-        if line == "":
+    try:
+        async for line in response.aiter_lines():
+            buffer.append(line)
+            if line == "":
+                for event in parse_sse_lines(buffer):
+                    yield event
+                buffer.clear()
+        if buffer:
             for event in parse_sse_lines(buffer):
                 yield event
-            buffer.clear()
-    if buffer:
-        for event in parse_sse_lines(buffer):
-            yield event
-    await response.aclose()
+    finally:
+        await response.aclose()
+
+
+def _field_value(line: str, prefix: str) -> str:
+    value = line[len(prefix) :]
+    return value[1:] if value.startswith(" ") else value
 
 
 def parse_sse_lines(lines: Iterable[str]) -> Iterable[SseEvent]:
     current_event = ""
+    current_id: str | None = None
     current_data: list[str] = []
     for raw_line in lines:
         line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
         if line.startswith("event:"):
-            current_event = line[6:].strip()
+            current_event = _field_value(line, "event:")
         elif line.startswith("data:"):
-            current_data.append(line[5:].strip())
+            current_data.append(_field_value(line, "data:"))
+        elif line.startswith("id:"):
+            current_id = _field_value(line, "id:")
         elif line == "" and current_data:
-            yield SseEvent(event=current_event or "message", data="\n".join(current_data))
+            yield SseEvent(
+                event=current_event or "message",
+                data="\n".join(current_data),
+                id=current_id,
+            )
             current_event = ""
+            current_id = None
             current_data = []
     if current_data:
-        yield SseEvent(event=current_event or "message", data="\n".join(current_data))
+        yield SseEvent(
+            event=current_event or "message",
+            data="\n".join(current_data),
+            id=current_id,
+        )
 
 
 async def _read_body(response: httpx.Response) -> Any:

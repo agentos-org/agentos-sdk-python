@@ -83,7 +83,7 @@ class AgentKitClient:
             data=normalize_user_task(user_task),
         )
         async for event in iter_sse(response):
-            yield SseEvent(normalize_agent_event_name(event.event), event.data)
+            yield SseEvent(normalize_agent_event_name(event.event), event.data, event.id)
 
     async def chat_simple(
         self, bearer_token: str, session_id: str, user_task: Mapping[str, Any]
