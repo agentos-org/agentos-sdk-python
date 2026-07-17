@@ -15,7 +15,7 @@ from agentos_sdk.clients.modelkit import ModelKitClient
 from agentos_sdk.clients.systemkit import SystemKitClient
 from agentos_sdk.clients.toolkit import ToolKitClient
 from agentos_sdk.handlers import AgentMessageHandler, AgentOSEventHandler, ToolReturn
-from agentos_sdk.protocol import AccessToken
+from agentos_sdk.protocol import AccessToken, AgentMessage, HistoryTurnSummary
 from agentos_sdk.transport import ApiClient, ApiError
 
 
@@ -341,9 +341,82 @@ class AgentKitModule:
             lambda token: self._sdk.agentKit.chat_simple(token, session_id, user_task)
         )
 
-    async def history(self, *, session_id: str) -> list[Any]:
+    async def history(
+        self,
+        *,
+        session_id: str,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> list[AgentMessage]:
         return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.history(token, session_id)
+            lambda token: self._sdk.agentKit.history(
+                token,
+                session_id,
+                page=page,
+                page_size=page_size,
+            )
+        )
+
+    async def history_summary(
+        self,
+        *,
+        session_id: str,
+        page: int = 1,
+        page_size: int = 30,
+    ) -> list[HistoryTurnSummary]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.history_summary(
+                token,
+                session_id,
+                page=page,
+                page_size=page_size,
+            )
+        )
+
+    async def history_process(
+        self,
+        *,
+        session_id: str,
+        original_task_id: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> list[AgentMessage]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.agentKit.history_process(
+                token,
+                session_id,
+                original_task_id,
+                page=page,
+                page_size=page_size,
+            )
+        )
+
+    async def historySummary(
+        self,
+        *,
+        sessionId: str,
+        page: int = 1,
+        pageSize: int = 30,
+    ) -> list[HistoryTurnSummary]:
+        return await self.history_summary(
+            session_id=sessionId,
+            page=page,
+            page_size=pageSize,
+        )
+
+    async def historyProcess(
+        self,
+        *,
+        sessionId: str,
+        originalTaskId: str,
+        page: int = 1,
+        pageSize: int = 50,
+    ) -> list[AgentMessage]:
+        return await self.history_process(
+            session_id=sessionId,
+            original_task_id=originalTaskId,
+            page=page,
+            page_size=pageSize,
         )
 
     async def stop(self, *, session_id: str, task_id: str | None = None) -> dict[str, Any]:

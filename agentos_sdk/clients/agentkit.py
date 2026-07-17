@@ -8,6 +8,7 @@ from agentos_sdk.normalizers import (
     normalize_simple_capability,
     normalize_user_task,
 )
+from agentos_sdk.protocol import AgentMessage, HistoryTurnSummary
 from agentos_sdk.transport import ApiClient, SseEvent, iter_sse
 
 
@@ -96,9 +97,56 @@ class AgentKitClient:
             data=normalize_user_task(user_task),
         )
 
-    async def history(self, bearer_token: str, session_id: str) -> list[Any]:
+    async def history(
+        self,
+        bearer_token: str,
+        session_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> list[AgentMessage]:
         return await self.api_client.request(
-            "/agentkit/history", query={"sessionId": session_id}, headers=_auth(bearer_token)
+            "/agentkit/history",
+            query={"sessionId": session_id, "page": page, "pageSize": page_size},
+            headers=_auth(bearer_token),
+        )
+
+    async def history_summary(
+        self,
+        bearer_token: str,
+        session_id: str,
+        *,
+        page: int = 1,
+        page_size: int = 30,
+    ) -> list[HistoryTurnSummary]:
+        page, page_size = _history_pagination(page, page_size)
+        return await self.api_client.request(
+            "/agentkit/history/summary",
+            query={"sessionId": session_id, "page": page, "pageSize": page_size},
+            headers=_auth(bearer_token),
+        )
+
+    async def history_process(
+        self,
+        bearer_token: str,
+        session_id: str,
+        original_task_id: str,
+        *,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> list[AgentMessage]:
+        if not original_task_id.strip():
+            raise ValueError("original_task_id must not be empty")
+        page, page_size = _history_pagination(page, page_size)
+        return await self.api_client.request(
+            "/agentkit/history/process",
+            query={
+                "sessionId": session_id,
+                "originalTaskId": original_task_id,
+                "page": page,
+                "pageSize": page_size,
+            },
+            headers=_auth(bearer_token),
         )
 
     async def stop(
@@ -145,8 +193,22 @@ class AgentKitClient:
     initSession = init_session
     initSimple = init_simple
     chatSimple = chat_simple
+    historySummary = history_summary
+    historyProcess = history_process
     streamCallback = stream_callback
 
 
 def _auth(token: str) -> dict[str, str]:
     return {"authorization": f"Bearer {token}"}
+
+
+def _history_pagination(page: int, page_size: int) -> tuple[int, int]:
+    if isinstance(page, bool) or not isinstance(page, int) or page <= 0:
+        raise ValueError("page must be a positive integer")
+    if (
+        isinstance(page_size, bool)
+        or not isinstance(page_size, int)
+        or not 1 <= page_size <= 200
+    ):
+        raise ValueError("page_size must be an integer between 1 and 200")
+    return page, page_size

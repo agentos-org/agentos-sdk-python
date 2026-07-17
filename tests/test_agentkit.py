@@ -114,3 +114,104 @@ async def test_agentkit_chat_routes_stream_function_call_to_stream_callback():
         {"event": "data", "toolReturn": {"id": "call-1", "result": {"n": 1}}},
         {"event": "done", "toolReturn": {"id": "call-1", "result": {"done": True}}},
     ]
+
+
+@pytest.mark.asyncio
+async def test_history_routes_defaults_camel_keywords_and_validation():
+    seen = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        seen.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(200, json=[])
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        await sdk.agentkit.history(session_id="root", page=2, page_size=50)
+        await sdk.agentkit.history_summary(session_id="root")
+        await sdk.agentkit.historySummary(sessionId="root", page=2, pageSize=20)
+        await sdk.agentkit.history_process(session_id="root", original_task_id="task-1")
+        await sdk.agentkit.historyProcess(
+            sessionId="root",
+            originalTaskId="task-1",
+            page=3,
+            pageSize=25,
+        )
+        request_count = len(seen)
+        for invalid in (
+            {"page": 0},
+            {"page": -1},
+            {"page": 1.5},
+            {"page": True},
+            {"page_size": 0},
+            {"page_size": 201},
+            {"page_size": 1.5},
+            {"page_size": False},
+        ):
+            with pytest.raises(ValueError):
+                await sdk.agentkit.history_summary(session_id="root", **invalid)
+        with pytest.raises(ValueError):
+            await sdk.agentkit.history_process(session_id="root", original_task_id="   ")
+        assert len(seen) == request_count
+
+    assert seen == [
+        ("/agentkit/history", {"sessionId": "root", "page": "2", "pageSize": "50"}),
+        (
+            "/agentkit/history/summary",
+            {"sessionId": "root", "page": "1", "pageSize": "30"},
+        ),
+        (
+            "/agentkit/history/summary",
+            {"sessionId": "root", "page": "2", "pageSize": "20"},
+        ),
+        (
+            "/agentkit/history/process",
+            {
+                "sessionId": "root",
+                "originalTaskId": "task-1",
+                "page": "1",
+                "pageSize": "50",
+            },
+        ),
+        (
+            "/agentkit/history/process",
+            {
+                "sessionId": "root",
+                "originalTaskId": "task-1",
+                "page": "3",
+                "pageSize": "25",
+            },
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_history_apis_retry_with_refreshed_app_token():
+    register_count = 0
+    tokens = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal register_count
+        if request.url.path == "/appkit/register":
+            register_count += 1
+            return httpx.Response(200, json={"token": f"token-{register_count}"})
+        tokens.append(request.headers["authorization"])
+        if (
+            request.url.path == "/agentkit/history/summary"
+            and request.headers["authorization"] == "Bearer token-1"
+        ):
+            return httpx.Response(401, json={"error": "unauthorized"})
+        return httpx.Response(200, json=[])
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        await sdk.agentkit.history_summary(session_id="root")
+        await sdk.agentkit.history_process(session_id="root", original_task_id="task-1")
+
+    assert tokens == ["Bearer token-1", "Bearer token-2", "Bearer token-2"]
+    assert register_count == 2
