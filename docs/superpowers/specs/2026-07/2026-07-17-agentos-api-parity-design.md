@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-17
 
-**Status:** Pending written-spec review
+**Status:** Approved
 
 ## Goal
 
