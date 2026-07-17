@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - 2026-07-17
+
+- Added OpenTool server declarations, registration statuses, and AppKit provisioning/availability events.
+- Added paginated AgentKit history, summary history, and process history APIs.
+- Added child-session routing and structured function-call lifecycle errors.
+- Added ToolKit server metadata types and hardened SSE parsing.
+- **Breaking:** Replaced `AgentOSEventHandler.on_call_app` / `onCallApp` with `on_app_event` / `onAppEvent`.
+
 ## 0.1.0 - 2026-06-12
 
 - Initial public release of the AgentOS Python SDK.

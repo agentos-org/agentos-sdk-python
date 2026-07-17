@@ -26,9 +26,16 @@ async def main():
         version = await sdk.agentos.get_version()
         print(version)
 
-        await sdk.agentos.register_bundle(
-            {"bundleId": "com.demo.app", "appGroupId": "com.demo.group"}
+        registration = await sdk.agentos.register_bundle(
+            {
+                "bundleId": "com.demo.app",
+                "appGroupId": "com.demo.group",
+                "opentoolServers": [
+                    {"ref": "websearch", "name": "opentool-server-websearch"}
+                ],
+            }
         )
+        print(registration.get("opentoolServers", []))
 
         tasks = await sdk.cronkit.list_tasks(limit=10)
         print(tasks)
@@ -56,7 +63,7 @@ Use `async with AgentOSSDK(...)` or call `await sdk.aclose()` when done.
 
 `sdk.agentos.register_bundle(...)` stores the active app token. Protected facade methods in `sdk.agentkit` and `sdk.cronkit` use that token automatically.
 
-If a protected call fails with HTTP `401`, HTTP `403`, or recognizable invalid-token text, the SDK re-runs registration for the same bundle once and retries the call.
+If a protected call fails with HTTP `401`, HTTP `403`, or recognizable invalid-token text, the SDK re-runs registration for the same bundle once and retries the call. The cached bundle is a defensive copy and retains its `opentoolServers` declarations during refresh.
 
 ## AgentOS Events
 
@@ -68,8 +75,11 @@ class Handler(AgentOSEventHandler):
     async def on_welcome(self, welcome):
         print("welcome", welcome)
 
-    async def on_call_app(self, call):
-        print("call app", call)
+    async def on_app_event(self, event):
+        if event["type"] == "toolkit.provision.succeeded":
+            print("tool ready", event["data"]["ref"], event["data"]["id"])
+        elif event["type"] == "toolkit.provision.failed":
+            print("tool failed", event["data"]["error"])
 
     async def on_done(self):
         print("subscription ended")
@@ -79,9 +89,20 @@ class Handler(AgentOSEventHandler):
 
 
 async with AgentOSSDK() as sdk:
-    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+    await sdk.agentos.register_bundle(
+        {
+            "bundleId": "com.demo.app",
+            "opentoolServers": [
+                {"ref": "websearch", "name": "opentool-server-websearch"}
+            ],
+        }
+    )
     await sdk.agentos.subscribe(Handler())
 ```
+
+Registration statuses are `running`, `starting`, and `notFound`; only `running` includes a callable tool `id`. A `starting` declaration becomes callable after `toolkit.provision.succeeded`. Stop using a tool while it is `toolkit.tool.unavailable` and resume after `toolkit.tool.available`.
+
+`on_call_app` / `onCallApp` were removed in 0.2.0. Use `on_app_event` / `onAppEvent`.
 
 ## AgentKit
 
@@ -116,7 +137,21 @@ async with AgentOSSDK() as sdk:
     )
 ```
 
-Direct AgentKit methods include `get_agent`, `create_agent`, `update_agent`, `delete_agent`, `init_session`, `init_simple`, `chat`, `chat_simple`, `history`, `stop`, `clear`, `callback`, and `stream_callback`.
+Summary-first history is available without loading every process message:
+
+```python
+summaries = await sdk.agentkit.history_summary(session_id=session["sessionId"])
+messages = await sdk.agentkit.history_process(
+    session_id=session["sessionId"],
+    original_task_id=summaries[0]["originalTaskId"],
+)
+```
+
+`history_summary` defaults to page 1 with 30 items; `history_process` defaults to page 1 with 50 items. Page sizes must be between 1 and 200. CamelCase callers can use `historySummary(sessionId=...)` and `historyProcess(sessionId=..., originalTaskId=...)`.
+
+Message, chunk, and function-call handlers receive a child `sessionId` when the event supplies one, otherwise the root session ID. Function-call failures passed to `on_error` use `FunctionCallLifecycleError` with `stage` equal to `function_call_parse_failed`, `function_call_handler_failed`, or `function_call_callback_failed`.
+
+Direct AgentKit methods include `get_agent`, `create_agent`, `update_agent`, `delete_agent`, `init_session`, `init_simple`, `chat`, `chat_simple`, `history`, `history_summary`, `history_process`, `stop`, `clear`, `callback`, and `stream_callback`.
 
 ## CronKit
 
@@ -171,6 +206,8 @@ ModelKit also supports:
 ```python
 async with AgentOSSDK() as sdk:
     tools = await sdk.toolkit.list_tool()
+    if tools:
+        print(tools[0].get("server"))  # repo, name, tag
     definition = await sdk.toolkit.load_tool("tool-id")
     raw_json = definition.to_json() if definition else None
 

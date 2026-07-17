@@ -26,9 +26,16 @@ async def main():
         version = await sdk.agentos.get_version()
         print(version)
 
-        await sdk.agentos.register_bundle(
-            {"bundleId": "com.demo.app", "appGroupId": "com.demo.group"}
+        registration = await sdk.agentos.register_bundle(
+            {
+                "bundleId": "com.demo.app",
+                "appGroupId": "com.demo.group",
+                "opentoolServers": [
+                    {"ref": "websearch", "name": "opentool-server-websearch"}
+                ],
+            }
         )
+        print(registration.get("opentoolServers", []))
 
         tasks = await sdk.cronkit.list_tasks(limit=10)
         print(tasks)
@@ -56,7 +63,7 @@ sdk = AgentOSSDK(
 
 `sdk.agentos.register_bundle(...)` 会保存当前 app token。`sdk.agentkit` 和 `sdk.cronkit` 下的受保护 facade 方法会自动使用该 token。
 
-如果请求遇到 HTTP `401`、HTTP `403`，或响应文本包含可识别的 token 失效信息，SDK 会使用同一个 bundle 重新注册一次，并重试当前请求一次。
+如果请求遇到 HTTP `401`、HTTP `403`，或响应文本包含可识别的 token 失效信息，SDK 会使用同一个 bundle 重新注册一次，并重试当前请求一次。SDK 会保存 bundle 的防御性副本，因此刷新 token 时会保留原始 `opentoolServers` 声明。
 
 ## AgentOS 事件
 
@@ -68,8 +75,11 @@ class Handler(AgentOSEventHandler):
     async def on_welcome(self, welcome):
         print("welcome", welcome)
 
-    async def on_call_app(self, call):
-        print("call app", call)
+    async def on_app_event(self, event):
+        if event["type"] == "toolkit.provision.succeeded":
+            print("tool ready", event["data"]["ref"], event["data"]["id"])
+        elif event["type"] == "toolkit.provision.failed":
+            print("tool failed", event["data"]["error"])
 
     async def on_done(self):
         print("subscription ended")
@@ -79,9 +89,20 @@ class Handler(AgentOSEventHandler):
 
 
 async with AgentOSSDK() as sdk:
-    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+    await sdk.agentos.register_bundle(
+        {
+            "bundleId": "com.demo.app",
+            "opentoolServers": [
+                {"ref": "websearch", "name": "opentool-server-websearch"}
+            ],
+        }
+    )
     await sdk.agentos.subscribe(Handler())
 ```
+
+注册状态包括 `running`、`starting` 和 `notFound`，只有 `running` 会返回可调用的 tool `id`。`starting` 声明需要等到 `toolkit.provision.succeeded` 才能调用；收到 `toolkit.tool.unavailable` 后应暂停使用，直到 `toolkit.tool.available`。
+
+0.2.0 已移除 `on_call_app` / `onCallApp`，请改用 `on_app_event` / `onAppEvent`。
 
 ## AgentKit
 
@@ -116,7 +137,21 @@ async with AgentOSSDK() as sdk:
     )
 ```
 
-AgentKit facade 包含 `get_agent`、`create_agent`、`update_agent`、`delete_agent`、`init_session`、`init_simple`、`chat`、`chat_simple`、`history`、`stop`、`clear`、`callback` 和 `stream_callback`。
+可以先加载会话摘要，再按需加载过程消息：
+
+```python
+summaries = await sdk.agentkit.history_summary(session_id=session["sessionId"])
+messages = await sdk.agentkit.history_process(
+    session_id=session["sessionId"],
+    original_task_id=summaries[0]["originalTaskId"],
+)
+```
+
+`history_summary` 默认第 1 页、每页 30 条；`history_process` 默认第 1 页、每页 50 条。每页数量必须在 1–200 之间。camelCase 调用方式为 `historySummary(sessionId=...)` 和 `historyProcess(sessionId=..., originalTaskId=...)`。
+
+message、chunk 和 function-call handler 会优先收到事件中的子 `sessionId`，缺失时回退到根 session。function-call 错误会通过 `FunctionCallLifecycleError` 传给 `on_error`，其 `stage` 为 `function_call_parse_failed`、`function_call_handler_failed` 或 `function_call_callback_failed`。
+
+AgentKit facade 包含 `get_agent`、`create_agent`、`update_agent`、`delete_agent`、`init_session`、`init_simple`、`chat`、`chat_simple`、`history`、`history_summary`、`history_process`、`stop`、`clear`、`callback` 和 `stream_callback`。
 
 ## CronKit
 
@@ -171,6 +206,8 @@ ModelKit 还支持：
 ```python
 async with AgentOSSDK() as sdk:
     tools = await sdk.toolkit.list_tool()
+    if tools:
+        print(tools[0].get("server"))  # repo、name、tag
     definition = await sdk.toolkit.load_tool("tool-id")
     raw_json = definition.to_json() if definition else None
 
