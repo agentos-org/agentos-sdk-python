@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 
 class EventType:
@@ -26,7 +26,7 @@ class AgentOSEventHandler:
     async def on_welcome(self, welcome: dict[str, Any]) -> None:
         pass
 
-    async def on_call_app(self, call: dict[str, Any]) -> None:
+    async def on_app_event(self, event: dict[str, Any]) -> None:
         pass
 
     async def on_done(self) -> None:
@@ -36,9 +36,44 @@ class AgentOSEventHandler:
         pass
 
     onWelcome = on_welcome
-    onCallApp = on_call_app
+    onAppEvent = on_app_event
     onDone = on_done
     onError = on_error
+
+
+FunctionCallFailureStage = Literal[
+    "function_call_parse_failed",
+    "function_call_handler_failed",
+    "function_call_callback_failed",
+]
+CallbackMode = Literal["callback", "streamCallback"]
+
+
+class FunctionCallLifecycleError(Exception):
+    def __init__(
+        self,
+        stage: FunctionCallFailureStage,
+        *,
+        session_id: str,
+        cause: object,
+        call_id: str | None = None,
+        function_name: str | None = None,
+        callback_mode: CallbackMode | None = None,
+    ) -> None:
+        labels = [f"session_id={session_id}"]
+        if call_id:
+            labels.append(f"call_id={call_id}")
+        if function_name:
+            labels.append(f"function_name={function_name}")
+        super().__init__(f"{stage}: {' '.join(labels)}: {cause}")
+        self.stage = stage
+        self.session_id = session_id
+        self.call_id = call_id
+        self.function_name = function_name
+        self.callback_mode = callback_mode
+        self.cause = cause
+        if isinstance(cause, BaseException):
+            self.__cause__ = cause
 
 
 class AgentMessageHandler:

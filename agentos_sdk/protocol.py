@@ -6,6 +6,33 @@ JsonMap = dict[str, Any]
 ContentType = Literal["text", "imageUrl"]
 ModelTask = Literal["chat", "embedding", "asr", "tts"]
 Modality = Literal["text", "image", "audio", "video"]
+OpenToolRegistrationStatusValue = Literal["running", "starting", "notFound"]
+HistoryTurnStatusValue = Literal["running", "done", "error", "stopped"]
+
+
+class OpenToolRegistrationStatus:
+    RUNNING = "running"
+    STARTING = "starting"
+    NOT_FOUND = "notFound"
+
+
+class AppEventType:
+    TOOLKIT_PROVISION_SUCCEEDED = "toolkit.provision.succeeded"
+    TOOLKIT_PROVISION_FAILED = "toolkit.provision.failed"
+    TOOLKIT_TOOL_AVAILABLE = "toolkit.tool.available"
+    TOOLKIT_TOOL_UNAVAILABLE = "toolkit.tool.unavailable"
+    APP_COMMAND_REQUESTED = "app.command.requested"
+
+
+class HistoryTurnStatus:
+    RUNNING = "running"
+    DONE = "done"
+    ERROR = "error"
+    STOPPED = "stopped"
+
+    @classmethod
+    def values(cls) -> tuple[str, str, str, str]:
+        return cls.RUNNING, cls.DONE, cls.ERROR, cls.STOPPED
 
 
 class Content(TypedDict):
@@ -13,15 +40,135 @@ class Content(TypedDict):
     message: str
 
 
+class OpenToolServerDeclaration(TypedDict):
+    ref: str
+    name: str
+
+
+class OpenToolResolvedServer(TypedDict):
+    repo: str
+    name: str
+    tag: str
+
+
+class OpenToolRegistration(TypedDict):
+    ref: str
+    status: OpenToolRegistrationStatusValue
+    name: NotRequired[str]
+    server: NotRequired[OpenToolResolvedServer]
+    id: NotRequired[str]
+
+
 class AppBundle(TypedDict):
     bundleId: str
     appGroupId: NotRequired[str]
+    opentoolServers: NotRequired[list[OpenToolServerDeclaration]]
 
 
 class AccessToken(TypedDict):
     token: str
     bundleId: NotRequired[str]
     appGroupId: NotRequired[str]
+    opentoolServers: NotRequired[list[OpenToolRegistration]]
+
+
+class Welcome(TypedDict):
+    bundleId: str
+    appGroupId: NotRequired[str]
+
+
+class AppEvent(TypedDict):
+    version: int
+    id: str
+    type: str
+    source: str
+    time: str
+    subject: str
+    data: dict[str, Any]
+
+
+class AppEventError(TypedDict):
+    code: str
+    message: str
+
+
+class OpenToolProvisionSuccess(TypedDict):
+    ref: str
+    name: str
+    status: Literal["running"]
+    server: OpenToolResolvedServer
+    id: str
+
+
+class OpenToolProvisionFailure(TypedDict):
+    ref: str
+    name: str
+    status: Literal["failed"]
+    error: AppEventError
+    server: NotRequired[OpenToolResolvedServer]
+
+
+class OpenToolAvailability(TypedDict):
+    ref: str
+    name: str
+    id: str
+    status: Literal["running", "unavailable"]
+    scope: Literal["tool", "daemon"]
+    reason: str
+    server: OpenToolResolvedServer
+
+
+class TokenUsage(TypedDict):
+    promptTokens: int
+    completionTokens: int
+    totalTokens: int
+    contextUsageRatio: NotRequired[float]
+
+
+class AgentMessage(TypedDict):
+    sessionId: str
+    originalTaskId: str
+    taskId: str
+    role: str
+    to: str
+    type: str
+    content: Any
+    createTime: str
+    agentId: NotRequired[str]
+    parentTaskId: NotRequired[str]
+    reasoningContent: NotRequired[str]
+
+
+class AgentMessageChunk(TypedDict):
+    sessionId: str
+    taskId: str
+    role: str
+    to: str
+    type: str
+    part: Any
+    createTime: str
+    agentId: NotRequired[str]
+    parentTaskId: NotRequired[str]
+
+
+class TaskStatus(TypedDict):
+    status: str
+    taskId: NotRequired[str]
+    description: NotRequired[dict[str, Any]]
+
+
+class HistoryTurnSummary(TypedDict):
+    originalTaskId: str
+    sessionId: str
+    userMessage: AgentMessage | None
+    finalMessage: AgentMessage | None
+    status: HistoryTurnStatusValue
+    error: str | None
+    createdAt: str | None
+    completedAt: str | None
+    durationMs: int | None
+    usage: TokenUsage | None
+    processMessageCount: int
 
 
 class Session(TypedDict):
@@ -36,6 +183,22 @@ class ToolReturn(TypedDict):
 class EventToolReturn(TypedDict):
     event: str
     toolReturn: ToolReturn
+
+
+class ToolServerDto(TypedDict):
+    repo: str
+    name: str
+    tag: str
+
+
+class ToolDto(TypedDict):
+    id: str
+    alias: NotRequired[str]
+    host: NotRequired[str]
+    port: NotRequired[int]
+    status: NotRequired[str]
+    serverId: NotRequired[str]
+    server: NotRequired[ToolServerDto]
 
 
 class OpenToolDefinition:
