@@ -215,3 +215,85 @@ async def test_history_apis_retry_with_refreshed_app_token():
 
     assert tokens == ["Bearer token-1", "Bearer token-2", "Bearer token-2"]
     assert register_count == 2
+
+
+@pytest.mark.asyncio
+async def test_chat_routes_each_event_to_its_child_session_with_root_fallback():
+    seen_messages, seen_chunks, seen_calls = [], [], []
+    callback_sessions, stream_callback_sessions = [], []
+    lines = [
+        'event: message\ndata: {"sessionId":"child-message"}\n\n',
+        'event: chunk\ndata: {"sessionId":"child-chunk"}\n\n',
+        'event: message\ndata: {"sessionId":""}\n\n',
+        'event: chunk\ndata: {}\n\n',
+        (
+            'event: functionCall\ndata: {"sessionId":"child-call",'
+            '"functionCall":{"id":"c1","name":"tool"}}\n\n'
+        ),
+        (
+            'event: functionCall\ndata: {"sessionId":"child-stream","stream":true,'
+            '"functionCall":{"id":"c2","name":"tool"}}\n\n'
+        ),
+        (
+            'event: functionCall\ndata: {"sessionId":"",'
+            '"functionCall":{"id":"c3","name":"tool"}}\n\n'
+        ),
+        (
+            'event: functionCall\ndata: {"stream":true,'
+            '"functionCall":{"id":"c4","name":"tool"}}\n\n'
+        ),
+    ]
+
+    async def http_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/agentkit/chat":
+            return httpx.Response(
+                200,
+                content="".join(lines),
+                headers={"content-type": "text/event-stream"},
+            )
+        session = request.url.params["sessionId"]
+        if request.url.path == "/agentkit/callback":
+            callback_sessions.append(session)
+        else:
+            stream_callback_sessions.append(session)
+        return httpx.Response(200, json={"ok": True})
+
+    class Handler(AgentMessageHandler):
+        async def on_message(self, session_id, message):
+            seen_messages.append(session_id)
+
+        async def on_chunk(self, session_id, chunk):
+            seen_chunks.append(session_id)
+
+        async def on_function_call(self, session_id, call):
+            seen_calls.append(session_id)
+            return ToolReturn(call["id"], {"ok": True})
+
+        async def on_stream_function_call(self, session_id, call, send):
+            seen_calls.append(session_id)
+            send(
+                {
+                    "event": EventType.DONE,
+                    "toolReturn": ToolReturn(call["id"], {"ok": True}).to_json(),
+                }
+            )
+
+        async def on_done(self):
+            pass
+
+        async def on_error(self, error):
+            raise error
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(http_handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        await sdk.agentkit.chat({"sessionId": "root"}, {"content": []}, Handler())
+
+    assert seen_messages == ["child-message", "root"]
+    assert seen_chunks == ["child-chunk", "root"]
+    assert seen_calls == ["child-call", "child-stream", "root", "root"]
+    assert callback_sessions == ["child-call", "root"]
+    assert stream_callback_sessions == ["child-stream", "root"]

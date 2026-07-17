@@ -327,9 +327,21 @@ class AgentKitModule:
             async for event in stream:
                 data = json.loads(event.data)
                 if event.event == "message":
-                    await _call_handler(handler, "on_message", "onMessage", session_id, data)
+                    await _call_handler(
+                        handler,
+                        "on_message",
+                        "onMessage",
+                        _event_session_id(data, session_id),
+                        data,
+                    )
                 elif event.event == "chunk":
-                    await _call_handler(handler, "on_chunk", "onChunk", session_id, data)
+                    await _call_handler(
+                        handler,
+                        "on_chunk",
+                        "onChunk",
+                        _event_session_id(data, session_id),
+                        data,
+                    )
                 elif event.event == "functionCall":
                     await self._handle_function_call(session_id, data, handler)
             await _call_handler(handler, "on_done", "onDone")
@@ -448,7 +460,7 @@ class AgentKitModule:
         self, default_session_id: str, payload: Mapping[str, Any], handler: AgentMessageHandler
     ) -> None:
         function_call = payload["functionCall"]
-        session_id = payload.get("sessionId") or default_session_id
+        session_id = _event_session_id(payload, default_session_id)
         is_stream = (
             payload.get("stream") is True
             or payload.get("isStream") is True
@@ -539,6 +551,11 @@ class ToolKitModule:
 
 async def _identity(value: Any) -> Any:
     return value
+
+
+def _event_session_id(payload: Mapping[str, Any], root_session_id: str) -> str:
+    candidate = payload.get("sessionId")
+    return candidate if isinstance(candidate, str) and candidate else root_session_id
 
 
 async def _call_handler(
