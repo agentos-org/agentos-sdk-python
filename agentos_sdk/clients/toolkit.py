@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, AsyncIterator
 
-from agentos_sdk.protocol import OpenToolDefinition
+from agentos_sdk.protocol import OpenToolDefinition, ToolDto
 from agentos_sdk.transport import ApiClient, iter_sse
 
 
@@ -11,7 +11,7 @@ class ToolKitClient:
     def __init__(self, api_client: ApiClient | None = None) -> None:
         self.api_client = api_client or ApiClient()
 
-    async def list_tool(self, all: str | None = None) -> list[dict[str, Any]]:
+    async def list_tool(self, all: str | None = None) -> list[ToolDto]:
         return await self.api_client.request(
             "/toolkit/list",
             query={"all": all} if all else None,

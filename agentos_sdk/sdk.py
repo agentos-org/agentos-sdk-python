@@ -21,7 +21,7 @@ from agentos_sdk.handlers import (
     FunctionCallLifecycleError,
     ToolReturn,
 )
-from agentos_sdk.protocol import AccessToken, AgentMessage, HistoryTurnSummary
+from agentos_sdk.protocol import AccessToken, AgentMessage, HistoryTurnSummary, ToolDto
 from agentos_sdk.transport import ApiClient, ApiError
 
 
@@ -671,7 +671,7 @@ class ToolKitModule:
     def __init__(self, sdk: AgentOSSDK) -> None:
         self._sdk = sdk
 
-    async def list_tool(self, all: str | None = None) -> list[dict[str, Any]]:
+    async def list_tool(self, all: str | None = None) -> list[ToolDto]:
         return await self._sdk.toolKit.list_tool(all)
 
     async def load_tool(self, tool_id: str):
