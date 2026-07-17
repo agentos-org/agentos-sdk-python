@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping
 
@@ -14,6 +15,7 @@ from agentos_sdk.clients.modelkit import ModelKitClient
 from agentos_sdk.clients.systemkit import SystemKitClient
 from agentos_sdk.clients.toolkit import ToolKitClient
 from agentos_sdk.handlers import AgentMessageHandler, AgentOSEventHandler, ToolReturn
+from agentos_sdk.protocol import AccessToken
 from agentos_sdk.transport import ApiClient, ApiError
 
 
@@ -52,6 +54,7 @@ class AgentOSSDK:
         self.modelKit = ModelKitClient(self.api_client)
         self.toolKit = ToolKitClient(self.api_client)
         self._tokens: dict[_AppAuthKey, str] = {}
+        self._bundles: dict[_AppAuthKey, dict[str, Any]] = {}
         self._token_contexts: dict[str, _AppAuthKey] = {}
         self._refresh_locks: dict[_AppAuthKey, asyncio.Lock] = {}
         self._active_key: _AppAuthKey | None = None
@@ -73,9 +76,14 @@ class AgentOSSDK:
     async def dispose(self) -> None:
         await self.aclose()
 
-    async def register_bundle(self, bundle: Mapping[str, Any]) -> dict[str, Any]:
-        info = await self.appKit.register_bundle(bundle)
-        key = _AppAuthKey(bundle_id=bundle["bundleId"], app_group_id=bundle.get("appGroupId"))
+    async def register_bundle(self, bundle: Mapping[str, Any]) -> AccessToken:
+        registration_bundle = deepcopy(dict(bundle))
+        info = await self.appKit.register_bundle(registration_bundle)
+        key = _AppAuthKey(
+            bundle_id=registration_bundle["bundleId"],
+            app_group_id=registration_bundle.get("appGroupId"),
+        )
+        self._bundles[key] = registration_bundle
         self._cache_token(key, info["token"], activate=True)
         return info
 
@@ -118,9 +126,13 @@ class AgentOSSDK:
                 return current
             self._tokens.pop(key, None)
             self._token_contexts.pop(failed_token, None)
-            bundle: dict[str, Any] = {"bundleId": key.bundle_id}
-            if key.app_group_id:
-                bundle["appGroupId"] = key.app_group_id
+            fallback_bundle: dict[str, Any] = {
+                "bundleId": key.bundle_id,
+                "appGroupId": key.app_group_id,
+            }
+            bundle = deepcopy(self._bundles.get(key, fallback_bundle))
+            if bundle.get("appGroupId") is None:
+                bundle.pop("appGroupId", None)
             info = await self.appKit.register_bundle(bundle)
             self._cache_token(key, info["token"], activate=False)
             return info["token"]
@@ -148,7 +160,7 @@ class AgentOSModule:
     async def get_ready(self) -> dict[str, Any]:
         return await self._sdk.systemKit.get_ready()
 
-    async def register_bundle(self, bundle: Mapping[str, Any]) -> dict[str, Any]:
+    async def register_bundle(self, bundle: Mapping[str, Any]) -> AccessToken:
         return await self._sdk.register_bundle(bundle)
 
     async def subscribe(self, handler: AgentOSEventHandler) -> None:
@@ -158,15 +170,12 @@ class AgentOSModule:
                 data = json.loads(event.data)
                 if event.event == "welcome":
                     await _call_handler(handler, "on_welcome", "onWelcome", data)
-                elif event.event == "callApp":
-                    await _call_handler(handler, "on_call_app", "onCallApp", data)
+                elif event.event == "appEvent":
+                    await _call_handler(handler, "on_app_event", "onAppEvent", data)
                 elif event.event == "error":
-                    await _call_handler(
-                        handler,
-                        "on_error",
-                        "onError",
-                        RuntimeError(str(data.get("error", data))),
-                    )
+                    raise RuntimeError(str(data.get("error", data)))
+                else:
+                    raise RuntimeError(f"Unknown AgentOS event: {event.event}")
             await _call_handler(handler, "on_done", "onDone")
         except Exception as error:
             await _call_handler(handler, "on_error", "onError", error)
@@ -463,9 +472,15 @@ async def _call_handler(
     handler: Any, snake_name: str, camel_name: str, *args: Any, **kwargs: Any
 ) -> Any:
     method = getattr(handler, snake_name, None)
-    base_method = getattr(type(handler), snake_name, None)
-    if method is None or base_method is getattr(AgentMessageHandler, snake_name, object()):
+    implementation = getattr(type(handler), snake_name, None)
+    defaults = {
+        getattr(AgentOSEventHandler, snake_name, None),
+        getattr(AgentMessageHandler, snake_name, None),
+    }
+    if method is None or implementation in defaults:
         method = getattr(handler, camel_name, None)
+    if method is None:
+        raise AttributeError(f"Handler does not implement {snake_name} or {camel_name}")
     return await method(*args, **kwargs)
 
 
