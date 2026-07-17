@@ -3,7 +3,13 @@ import json
 import httpx
 import pytest
 
-from agentos_sdk import AgentMessageHandler, AgentOSSDK, EventType, ToolReturn
+from agentos_sdk import (
+    AgentMessageHandler,
+    AgentOSSDK,
+    EventType,
+    FunctionCallLifecycleError,
+    ToolReturn,
+)
 
 
 @pytest.mark.asyncio
@@ -297,3 +303,238 @@ async def test_chat_routes_each_event_to_its_child_session_with_root_fallback():
     assert seen_calls == ["child-call", "child-stream", "root", "root"]
     assert callback_sessions == ["child-call", "root"]
     assert stream_callback_sessions == ["child-stream", "root"]
+
+
+class LifecycleHandler(AgentMessageHandler):
+    def __init__(self, mode):
+        self.mode = mode
+        self.errors = []
+        self.done = 0
+
+    async def on_message(self, session_id, message):
+        pass
+
+    async def on_chunk(self, session_id, chunk):
+        pass
+
+    async def on_done(self):
+        self.done += 1
+
+    async def on_error(self, error):
+        self.errors.append(error)
+
+    async def on_function_call(self, session_id, call):
+        if self.mode == "handler_error":
+            raise RuntimeError("application handler failed")
+        return ToolReturn(call["id"], {"ok": True})
+
+    async def on_stream_function_call(self, session_id, call, send):
+        if self.mode == "stream_handler_error":
+            raise RuntimeError("stream application handler failed")
+        send(
+            {
+                "event": EventType.DONE,
+                "toolReturn": ToolReturn(call["id"], {"ok": True}).to_json(),
+            }
+        )
+
+
+async def run_lifecycle_case(payload, mode, callback_status=200):
+    posts = []
+
+    async def http_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/agentkit/chat":
+            body = f"event: functionCall\ndata: {json.dumps(payload)}\n\n"
+            return httpx.Response(
+                200,
+                content=body,
+                headers={"content-type": "text/event-stream"},
+            )
+        posts.append(
+            (
+                request.url.path,
+                request.url.params["sessionId"],
+                json.loads(request.content),
+            )
+        )
+        if callback_status >= 400:
+            return httpx.Response(
+                callback_status,
+                json={"error": "callback unavailable"},
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    app_handler = LifecycleHandler(mode)
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(http_handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        await sdk.agentkit.chat(
+            {"sessionId": "root"},
+            {"content": []},
+            app_handler,
+        )
+    return app_handler, posts
+
+
+@pytest.mark.asyncio
+async def test_regular_handler_failure_posts_structured_error_and_stops():
+    huge = "private-argument-" * 1000
+    payload = {
+        "sessionId": "child",
+        "functionCall": {
+            "id": "call-1",
+            "name": "write_html",
+            "arguments": {"content": huge},
+        },
+    }
+    handler, posts = await run_lifecycle_case(payload, "handler_error")
+
+    error = handler.errors[0]
+    assert isinstance(error, FunctionCallLifecycleError)
+    assert error.stage == "function_call_handler_failed"
+    assert error.callback_mode == "callback"
+    assert huge not in str(error)
+    assert handler.done == 0
+    assert posts == [
+        (
+            "/agentkit/callback",
+            "child",
+            {
+                "id": "call-1",
+                "result": {
+                    "error": "FunctionCallHandlerError",
+                    "stage": "function_call_handler_failed",
+                    "message": "application handler failed",
+                },
+            },
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_handler_failure_posts_one_terminal_error():
+    payload = {
+        "sessionId": "child",
+        "stream": True,
+        "functionCall": {"id": "call-2", "name": "stream_tool"},
+    }
+    handler, posts = await run_lifecycle_case(payload, "stream_handler_error")
+
+    assert handler.errors[0].stage == "function_call_handler_failed"
+    assert handler.errors[0].callback_mode == "streamCallback"
+    assert posts == [
+        (
+            "/agentkit/streamCallback",
+            "child",
+            {
+                "event": "error",
+                "toolReturn": {
+                    "id": "call-2",
+                    "result": {
+                        "error": "FunctionCallHandlerError",
+                        "stage": "function_call_handler_failed",
+                        "message": "stream application handler failed",
+                    },
+                },
+            },
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_callback_post_failure_has_callback_stage_context():
+    payload = {
+        "sessionId": "child",
+        "functionCall": {"id": "call-3", "name": "tool"},
+    }
+    handler, posts = await run_lifecycle_case(payload, "success", 500)
+
+    error = handler.errors[0]
+    assert isinstance(error, FunctionCallLifecycleError)
+    assert error.stage == "function_call_callback_failed"
+    assert error.session_id == "child"
+    assert error.call_id == "call-3"
+    assert error.callback_mode == "callback"
+    assert len(posts) == 1
+
+
+@pytest.mark.asyncio
+async def test_malformed_function_call_has_parse_stage_context():
+    handler, posts = await run_lifecycle_case({"sessionId": "child"}, "success")
+
+    error = handler.errors[0]
+    assert isinstance(error, FunctionCallLifecycleError)
+    assert error.stage == "function_call_parse_failed"
+    assert error.session_id == "child"
+    assert posts == []
+
+
+@pytest.mark.asyncio
+async def test_large_function_call_survives_irregular_sse_chunks():
+    content = ("<section>中文🙂\n</section>" * 20000)[:300000]
+    payload = {
+        "sessionId": "child",
+        "functionCall": {
+            "id": "large-1",
+            "name": "write_html",
+            "arguments": {"content": content},
+        },
+    }
+    raw = f"event: functionCall\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+    lifecycle = []
+    callback_bodies = []
+
+    class IrregularStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            offset = 0
+            sizes = (1, 2, 7, 31, 4096)
+            index = 0
+            while offset < len(raw):
+                size = sizes[index % len(sizes)]
+                yield raw[offset : offset + size]
+                offset += size
+                index += 1
+
+    async def http_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/agentkit/chat":
+            return httpx.Response(
+                200,
+                stream=IrregularStream(),
+                headers={"content-type": "text/event-stream"},
+            )
+        lifecycle.append("callback")
+        callback_bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    class Handler(AgentMessageHandler):
+        async def on_function_call(self, session_id, call):
+            lifecycle.append("handler")
+            assert session_id == "child"
+            assert call["arguments"]["content"] == content
+            return ToolReturn(call["id"], {"ok": True})
+
+        async def on_message(self, session_id, message):
+            pass
+
+        async def on_chunk(self, session_id, chunk):
+            pass
+
+        async def on_done(self):
+            lifecycle.append("done")
+
+        async def on_error(self, error):
+            raise error
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(http_handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        await sdk.agentkit.chat({"sessionId": "root"}, {"content": []}, Handler())
+
+    assert lifecycle == ["handler", "callback", "done"]
+    assert callback_bodies == [{"id": "large-1", "result": {"ok": True}}]

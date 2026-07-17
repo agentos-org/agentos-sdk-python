@@ -14,7 +14,13 @@ from agentos_sdk.clients.cronkit import CronKitClient
 from agentos_sdk.clients.modelkit import ModelKitClient
 from agentos_sdk.clients.systemkit import SystemKitClient
 from agentos_sdk.clients.toolkit import ToolKitClient
-from agentos_sdk.handlers import AgentMessageHandler, AgentOSEventHandler, ToolReturn
+from agentos_sdk.handlers import (
+    AgentMessageHandler,
+    AgentOSEventHandler,
+    EventType,
+    FunctionCallLifecycleError,
+    ToolReturn,
+)
 from agentos_sdk.protocol import AccessToken, AgentMessage, HistoryTurnSummary
 from agentos_sdk.transport import ApiClient, ApiError
 
@@ -320,33 +326,42 @@ class AgentKitModule:
         self, session: Mapping[str, Any], user_task: Mapping[str, Any], handler: AgentMessageHandler
     ) -> None:
         session_id = session["sessionId"]
+        stream = None
         try:
             stream = await self._sdk._with_app_auth_retry(
                 lambda token: _identity(self._sdk.agentKit.chat(token, session_id, user_task))
             )
             async for event in stream:
-                data = json.loads(event.data)
-                if event.event == "message":
-                    await _call_handler(
-                        handler,
-                        "on_message",
-                        "onMessage",
-                        _event_session_id(data, session_id),
-                        data,
-                    )
-                elif event.event == "chunk":
-                    await _call_handler(
-                        handler,
-                        "on_chunk",
-                        "onChunk",
-                        _event_session_id(data, session_id),
-                        data,
-                    )
-                elif event.event == "functionCall":
-                    await self._handle_function_call(session_id, data, handler)
+                if event.event == "functionCall":
+                    await self._handle_function_call(session_id, event.data, handler)
+                else:
+                    data = json.loads(event.data)
+                    if event.event == "message":
+                        await _call_handler(
+                            handler,
+                            "on_message",
+                            "onMessage",
+                            _event_session_id(data, session_id),
+                            data,
+                        )
+                    elif event.event == "chunk":
+                        await _call_handler(
+                            handler,
+                            "on_chunk",
+                            "onChunk",
+                            _event_session_id(data, session_id),
+                            data,
+                        )
             await _call_handler(handler, "on_done", "onDone")
         except Exception as error:
-            await _call_handler(handler, "on_error", "onError", error)
+            try:
+                await _call_handler(handler, "on_error", "onError", error)
+            except Exception:
+                pass
+        finally:
+            close = getattr(stream, "aclose", None)
+            if close is not None:
+                await close()
 
     async def chat_simple(self, *, session_id: str, user_task: Mapping[str, Any]) -> dict[str, Any]:
         return await self._sdk._with_app_auth_retry(
@@ -457,10 +472,26 @@ class AgentKitModule:
         )
 
     async def _handle_function_call(
-        self, default_session_id: str, payload: Mapping[str, Any], handler: AgentMessageHandler
+        self, default_session_id: str, payload_json: str, handler: AgentMessageHandler
     ) -> None:
-        function_call = payload["functionCall"]
-        session_id = _event_session_id(payload, default_session_id)
+        session_id = default_session_id
+        try:
+            raw_payload = json.loads(payload_json)
+            if not isinstance(raw_payload, Mapping):
+                raise TypeError("functionCall event payload must be an object")
+            payload = raw_payload
+            session_id = _event_session_id(payload, default_session_id)
+            raw_call = payload.get("functionCall")
+            if not isinstance(raw_call, Mapping):
+                raise TypeError("functionCall event is missing a functionCall object")
+            function_call = raw_call
+        except Exception as error:
+            raise FunctionCallLifecycleError(
+                "function_call_parse_failed",
+                session_id=session_id,
+                cause=error,
+            ) from error
+
         is_stream = (
             payload.get("stream") is True
             or payload.get("isStream") is True
@@ -468,28 +499,133 @@ class AgentKitModule:
             or function_call.get("isStream") is True
         )
         if is_stream:
-            pending = []
+            pending: list[Awaitable[dict[str, Any]]] = []
+            terminal_scheduled = False
 
             def on_tool_return(event_tool_return: dict[str, Any]) -> None:
+                nonlocal terminal_scheduled
+                if event_tool_return.get("event") in {EventType.DONE, EventType.ERROR}:
+                    terminal_scheduled = True
                 pending.append(
                     self.stream_callback(session_id=session_id, event_tool_return=event_tool_return)
                 )
 
-            await _call_handler(
+            handler_error = None
+            try:
+                await _call_handler(
+                    handler,
+                    "on_stream_function_call",
+                    "onStreamFunctionCall",
+                    session_id,
+                    function_call,
+                    on_tool_return,
+                )
+            except Exception as cause:
+                handler_error = self._lifecycle_error(
+                    "function_call_handler_failed",
+                    session_id,
+                    function_call,
+                    cause,
+                    "streamCallback",
+                )
+                if not terminal_scheduled:
+                    on_tool_return(
+                        {
+                            "event": EventType.ERROR,
+                            "toolReturn": ToolReturn(
+                                str(function_call.get("id", "")),
+                                self._handler_error_result(handler_error),
+                            ).to_json(),
+                        }
+                    )
+
+            results = await asyncio.gather(*pending, return_exceptions=True)
+            callback_error = next(
+                (result for result in results if isinstance(result, BaseException)),
+                None,
+            )
+            if callback_error is not None:
+                raise self._lifecycle_error(
+                    "function_call_callback_failed",
+                    session_id,
+                    function_call,
+                    callback_error,
+                    "streamCallback",
+                ) from callback_error
+            if handler_error is not None:
+                raise handler_error from handler_error.cause
+            return
+
+        try:
+            tool_return = await _call_handler(
                 handler,
-                "on_stream_function_call",
-                "onStreamFunctionCall",
+                "on_function_call",
+                "onFunctionCall",
                 session_id,
                 function_call,
-                on_tool_return,
             )
-            if pending:
-                await asyncio.gather(*pending)
-            return
-        tool_return = await _call_handler(
-            handler, "on_function_call", "onFunctionCall", session_id, function_call
+        except Exception as cause:
+            handler_error = self._lifecycle_error(
+                "function_call_handler_failed",
+                session_id,
+                function_call,
+                cause,
+                "callback",
+            )
+            error_return = ToolReturn(
+                str(function_call.get("id", "")),
+                self._handler_error_result(handler_error),
+            )
+            try:
+                await self.callback(session_id=session_id, tool_return=error_return)
+            except Exception as callback_error:
+                raise self._lifecycle_error(
+                    "function_call_callback_failed",
+                    session_id,
+                    function_call,
+                    callback_error,
+                    "callback",
+                ) from callback_error
+            raise handler_error from cause
+
+        try:
+            await self.callback(session_id=session_id, tool_return=tool_return)
+        except Exception as callback_error:
+            raise self._lifecycle_error(
+                "function_call_callback_failed",
+                session_id,
+                function_call,
+                callback_error,
+                "callback",
+            ) from callback_error
+
+    def _lifecycle_error(
+        self,
+        stage,
+        session_id: str,
+        function_call: Mapping[str, Any],
+        cause: object,
+        callback_mode=None,
+    ) -> FunctionCallLifecycleError:
+        call_id = function_call.get("id")
+        function_name = function_call.get("name")
+        return FunctionCallLifecycleError(
+            stage,
+            session_id=session_id,
+            call_id=call_id if isinstance(call_id, str) else None,
+            function_name=function_name if isinstance(function_name, str) else None,
+            callback_mode=callback_mode,
+            cause=cause,
         )
-        await self.callback(session_id=session_id, tool_return=tool_return)
+
+    def _handler_error_result(
+        self, error: FunctionCallLifecycleError
+    ) -> dict[str, Any]:
+        return {
+            "error": "FunctionCallHandlerError",
+            "stage": error.stage,
+            "message": str(error.cause),
+        }
 
     getAgent = get_agent
     createAgent = create_agent
