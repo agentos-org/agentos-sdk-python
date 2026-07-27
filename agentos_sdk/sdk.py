@@ -4,7 +4,7 @@ import asyncio
 import json
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, AsyncGenerator, Awaitable, Callable, Mapping, TypeVar
 
 import httpx
 
@@ -21,8 +21,18 @@ from agentos_sdk.handlers import (
     FunctionCallLifecycleError,
     ToolReturn,
 )
-from agentos_sdk.protocol import AccessToken, AgentMessage, HistoryTurnSummary, ToolDto
+from agentos_sdk.protocol import (
+    AccessToken,
+    AgentMessage,
+    HistoryTurnSummary,
+    OpenToolDefinition,
+    ToolDto,
+    ToolStream,
+    ToolStreamEvent,
+)
 from agentos_sdk.transport import ApiClient, ApiError
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -101,7 +111,7 @@ class AgentOSSDK:
             raise RuntimeError("Bearer token is not set. Call agentos.register_bundle() first.")
         return _AppAuthContext(self._active_key, token)
 
-    async def _with_app_auth_retry(self, action: Callable[[str], Awaitable[Any]]) -> Any:
+    async def _with_app_auth_retry(self, action: Callable[[str], Awaitable[_T]]) -> _T:
         context = await self._require_auth_context()
         try:
             return await action(context.token)
@@ -510,7 +520,7 @@ class AgentKitModule:
                     self.stream_callback(session_id=session_id, event_tool_return=event_tool_return)
                 )
 
-            handler_error = None
+            handler_error: FunctionCallLifecycleError | None = None
             try:
                 await _call_handler(
                     handler,
@@ -553,7 +563,9 @@ class AgentKitModule:
                     "streamCallback",
                 ) from callback_error
             if handler_error is not None:
-                raise handler_error from handler_error.cause
+                if isinstance(handler_error.cause, BaseException):
+                    raise handler_error from handler_error.cause
+                raise handler_error
             return
 
         try:
@@ -672,16 +684,59 @@ class ToolKitModule:
         self._sdk = sdk
 
     async def list_tool(self, all: str | None = None) -> list[ToolDto]:
-        return await self._sdk.toolKit.list_tool(all)
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.toolKit.list_tool(all, bearer_token=token)
+        )
 
-    async def load_tool(self, tool_id: str):
-        return await self._sdk.toolKit.load_tool(tool_id)
+    async def load_tool(self, tool_id: str) -> OpenToolDefinition | None:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.toolKit.load_tool(tool_id, bearer_token=token)
+        )
+
+    async def call(
+        self,
+        tool_id: str,
+        function_call: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.toolKit.call(
+                tool_id,
+                function_call,
+                bearer_token=token,
+            )
+        )
+
+    def stream_call(
+        self,
+        tool_id: str,
+        function_call: Mapping[str, Any],
+    ) -> ToolStream:
+        return self._stream_call(tool_id, function_call)
+
+    async def _stream_call(
+        self,
+        tool_id: str,
+        function_call: Mapping[str, Any],
+    ) -> AsyncGenerator[ToolStreamEvent, None]:
+        stream = await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.toolKit._open_stream_call(
+                tool_id,
+                function_call,
+                bearer_token=token,
+            )
+        )
+        try:
+            async for event in stream:
+                yield event
+        finally:
+            await stream.aclose()
 
     def subscribe_tool_events(self, daemon_api_key: str, snapshot: bool = True):
         return self._sdk.toolKit.subscribe_tool_events(daemon_api_key, snapshot)
 
     listTool = list_tool
     loadTool = load_tool
+    streamCall = stream_call
     subscribeToolEvents = subscribe_tool_events
 
 

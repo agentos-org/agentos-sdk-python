@@ -179,6 +179,7 @@ CronKit create requests default `concurrency` to `skipIfRunning`, `enabled` to `
 async with AgentOSSDK() as sdk:
     models = await sdk.modelkit.list_models()
     chat_models = await sdk.modelkit.list_models_by_task("chat")
+    print(models[0]["capabilities"]["reasoning"])
 
     completion = await sdk.modelkit.chat.create(
         {
@@ -194,6 +195,10 @@ async with AgentOSSDK() as sdk:
         print(chunk)
 ```
 
+Normalized model capabilities include `vision`, `tool_call`, `stream`, and
+`reasoning` booleans. `reasoning` reflects only the server-provided
+`capabilities.reasoning` value and defaults to `False` when omitted.
+
 ModelKit also supports:
 
 - `sdk.modelkit.embedding.create(...)`
@@ -205,17 +210,78 @@ ModelKit also supports:
 
 ```python
 async with AgentOSSDK() as sdk:
+    registration = await sdk.agentos.register_bundle(
+        {
+            "bundleId": "com.example.app",
+            "opentoolServers": [
+                {
+                    "ref": "websearch",
+                    "name": "opentool-server-websearch",
+                }
+            ],
+        }
+    )
+
     tools = await sdk.toolkit.list_tool()
-    if tools:
-        print(tools[0].get("server"))  # repo, name, tag
-    definition = await sdk.toolkit.load_tool("tool-id")
+    websearch_tool = next(
+        (
+            tool
+            for tool in tools
+            if tool.get("status") == "running"
+            and (tool.get("server") or {}).get("name")
+            == "opentool-server-websearch"
+        ),
+        None,
+    )
+    if websearch_tool is None:
+        raise RuntimeError("The registered websearch tool is not running")
+
+    tool_id = websearch_tool["id"]
+    definition = await sdk.toolkit.load_tool(tool_id)
     raw_json = definition.to_json() if definition else None
+
+    result = await sdk.toolkit.call(
+        tool_id,
+        {
+            "id": "call-1",
+            "name": "websearch",
+            "arguments": {
+                "query": "AgentOS",
+                "max_results": 5,
+            },
+        },
+    )
+    print(result)
 
     async for event in sdk.toolkit.subscribe_tool_events("daemon-api-key"):
         print(event)
 ```
 
-`load_tool()` returns an `OpenToolDefinition` wrapper that preserves the raw JSON definition. It does not execute tools or implement browser/daemon OpenTool bridging.
+`registration["opentoolServers"]` also contains the resolved `id` when its
+status is `running`; the example uses `list_tool()` so it can select the running
+tool by `server.name`.
+
+`stream_call()` is only appropriate for functions whose tool server explicitly
+supports `streamCall`. For such a function, retain the stream and close it when
+consumer work ends early:
+
+```python
+async def consume_streaming_function(sdk, streaming_tool_id):
+    stream = sdk.toolkit.stream_call(
+        streaming_tool_id,
+        {"id": "call-2", "name": "streaming-function", "arguments": {}},
+    )
+    try:
+        async for event in stream:
+            print(event["event"], event["data"])
+    finally:
+        await stream.aclose()
+```
+
+The high-level ToolKit list, load, call, and stream-call methods use the bearer
+token returned by `register_bundle()` and refresh it once after a 401/403
+response. `load_tool()` returns an `OpenToolDefinition` wrapper that preserves
+the raw JSON definition.
 
 ## Direct Clients
 

@@ -1,9 +1,10 @@
 import json
+from typing import get_type_hints
 
 import httpx
 import pytest
 
-from agentos_sdk import AgentOSEventHandler, AgentOSSDK
+from agentos_sdk import AgentOSEventHandler, AgentOSSDK, ApiError, ToolStream
 
 
 @pytest.mark.asyncio
@@ -53,6 +54,214 @@ async def test_auth_failure_registers_bundle_again_and_retries_once():
     assert agent["agentId"] == "agent-1"
     assert state["register_count"] == 2
     assert state["tokens"] == ["Bearer token-1", "Bearer token-2"]
+
+
+@pytest.mark.asyncio
+async def test_toolkit_facade_uses_registered_token_for_list_load_and_call():
+    captured = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "toolkit-token-1"})
+        captured.append(request)
+        if request.url.path == "/toolkit/list":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/toolkit/tool-1/load":
+            return httpx.Response(200, json={"opentool": "1.0.0", "info": {}})
+        if request.url.path == "/toolkit/tool-1/call":
+            return httpx.Response(
+                200,
+                json={"id": "call-1", "result": {"ok": True}, "future": "kept"},
+            )
+        raise AssertionError(request.url.path)
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.toolkit"})
+        tools = await sdk.toolkit.list_tool(all="1")
+        definition = await sdk.toolkit.load_tool("tool-1")
+        result = await sdk.toolkit.call(
+            "tool-1",
+            {"id": "call-1", "name": "status", "arguments": {"depth": 1}},
+        )
+
+    assert tools == []
+    assert definition is not None
+    assert result == {"id": "call-1", "result": {"ok": True}, "future": "kept"}
+    assert [request.headers["authorization"] for request in captured] == [
+        "Bearer toolkit-token-1",
+        "Bearer toolkit-token-1",
+        "Bearer toolkit-token-1",
+    ]
+    assert captured[0].url.params["all"] == "1"
+    assert captured[2].method == "POST"
+    assert json.loads(captured[2].content) == {
+        "id": "call-1",
+        "name": "status",
+        "arguments": {"depth": 1},
+    }
+
+
+@pytest.mark.asyncio
+async def test_toolkit_facade_refreshes_token_after_401_and_retries_once():
+    state = {"register_count": 0, "tokens": []}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            state["register_count"] += 1
+            return httpx.Response(200, json={"token": f"token-{state['register_count']}"})
+        if request.url.path == "/toolkit/list":
+            state["tokens"].append(request.headers["authorization"])
+            if request.headers["authorization"] == "Bearer token-1":
+                return httpx.Response(401, json={"error": "invalid app token"})
+            return httpx.Response(200, json=[])
+        raise AssertionError(request.url.path)
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle(
+            {"bundleId": "com.demo.toolkit", "opentoolServers": [{"ref": "web"}]}
+        )
+        result = await sdk.toolkit.list_tool()
+
+    assert result == []
+    assert state == {
+        "register_count": 2,
+        "tokens": ["Bearer token-1", "Bearer token-2"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_toolkit_stream_facade_refreshes_before_yielding_events():
+    state = {"register_count": 0, "tokens": []}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            state["register_count"] += 1
+            return httpx.Response(200, json={"token": f"token-{state['register_count']}"})
+        if request.url.path == "/toolkit/tool-1/streamCall":
+            state["tokens"].append(request.headers["authorization"])
+            if request.headers["authorization"] == "Bearer token-1":
+                return httpx.Response(403, json={"error": "token expired"})
+            return httpx.Response(
+                200,
+                content=(
+                    'event: START\ndata: {"ready":true}\n\n'
+                    'event: DATA\ndata: {"value":1}\n\n'
+                    'event: DONE\ndata: "complete"\n\n'
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
+        raise AssertionError(request.url.path)
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.toolkit"})
+        events = [
+            event
+            async for event in sdk.toolkit.stream_call(
+                "tool-1",
+                {"id": "call-1", "name": "status", "arguments": {}},
+            )
+        ]
+
+    assert events == [
+        {"event": "START", "data": {"ready": True}},
+        {"event": "DATA", "data": {"value": 1}},
+        {"event": "DONE", "data": "complete"},
+    ]
+    assert state == {
+        "register_count": 2,
+        "tokens": ["Bearer token-1", "Bearer token-2"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_toolkit_facade_streams_have_public_type_and_close_early():
+    responses = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/toolkit/tool-1/streamCall":
+            response = httpx.Response(
+                200,
+                content=(
+                    'event: START\ndata: {"ready":true}\n\n'
+                    'event: DATA\ndata: {"value":1}\n\n'
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
+            responses.append(response)
+            return response
+        raise AssertionError(request.url.path)
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.toolkit"})
+        snake_stream = sdk.toolkit.stream_call(
+            "tool-1", {"id": "call-1", "name": "status", "arguments": {}}
+        )
+        camel_stream = sdk.toolkit.streamCall(
+            "tool-1", {"id": "call-2", "name": "status", "arguments": {}}
+        )
+
+        assert get_type_hints(type(sdk.toolkit).stream_call)["return"] is ToolStream
+        assert get_type_hints(type(sdk.toolkit).streamCall)["return"] is ToolStream
+        assert isinstance(snake_stream, ToolStream)
+        assert isinstance(camel_stream, ToolStream)
+
+        assert (await anext(snake_stream))["event"] == "START"
+        await snake_stream.aclose()
+        assert (await anext(camel_stream))["event"] == "START"
+        await camel_stream.aclose()
+
+    assert len(responses) == 2
+    assert all(response.is_closed for response in responses)
+
+
+@pytest.mark.asyncio
+async def test_toolkit_facade_requires_registration_for_all_authenticated_methods():
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda request: None))
+    ) as sdk:
+        with pytest.raises(RuntimeError, match="^Bearer token is not set"):
+            await sdk.toolkit.list_tool()
+        with pytest.raises(RuntimeError, match="^Bearer token is not set"):
+            await sdk.toolkit.load_tool("tool-1")
+        with pytest.raises(RuntimeError, match="^Bearer token is not set"):
+            await sdk.toolkit.call(
+                "tool-1", {"id": "call-1", "name": "status", "arguments": {}}
+            )
+        stream = sdk.toolkit.stream_call(
+            "tool-1", {"id": "call-1", "name": "status", "arguments": {}}
+        )
+        with pytest.raises(RuntimeError, match="^Bearer token is not set"):
+            await anext(stream)
+
+
+@pytest.mark.asyncio
+async def test_toolkit_error_text_and_repr_do_not_include_bearer_token():
+    secret = "secret-toolkit-token"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": secret})
+        return httpx.Response(500, json={"error": "tool failed"})
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.toolkit"})
+        with pytest.raises(ApiError) as exc_info:
+            await sdk.toolkit.list_tool()
+
+    assert secret not in str(exc_info.value)
+    assert secret not in repr(exc_info.value)
 
 
 @pytest.mark.asyncio
@@ -230,21 +439,67 @@ async def test_subscribe_dispatches_app_events_to_snake_and_camel_handlers():
 @pytest.mark.asyncio
 async def test_camel_case_aliases_work_on_facade_modules():
     async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
         if request.url.path == "/version":
             return httpx.Response(200, json={"version": "1.0.0"})
         if request.url.path == "/modelkit/models":
-            return httpx.Response(200, json=[{"id": "m1", "name": "M1", "task": "chat"}])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "m1",
+                        "name": "M1",
+                        "task": "chat",
+                        "capabilities": {"reasoning": True},
+                    }
+                ],
+            )
         if request.url.path == "/toolkit/list":
             return httpx.Response(200, json=[])
+        if request.url.path == "/toolkit/tool-1/load":
+            return httpx.Response(
+                200, json={"opentool": "1.0.0", "info": {"title": "demo"}}
+            )
+        if request.url.path == "/toolkit/tool-1/streamCall":
+            return httpx.Response(
+                200,
+                content='event: DONE\ndata: {"ok":true}\n\n',
+                headers={"content-type": "text/event-stream"},
+            )
         raise AssertionError(f"Unhandled {request.method} {request.url.path}")
 
     async with AgentOSSDK(
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
     ) as sdk:
+        await sdk.agentos.registerBundle({"bundleId": "com.demo.app"})
         version = await sdk.agentos.getVersion()
+        snake_models = await sdk.modelkit.list_models()
         models = await sdk.modelkit.listModels()
+        snake_tools = await sdk.toolkit.list_tool()
         tools = await sdk.toolkit.listTool()
+        snake_definition = await sdk.toolkit.load_tool("tool-1")
+        definition = await sdk.toolkit.loadTool("tool-1")
+        snake_events = [
+            event
+            async for event in sdk.toolkit.stream_call(
+                "tool-1", {"id": "call-1", "name": "status", "arguments": {}}
+            )
+        ]
+        events = [
+            event
+            async for event in sdk.toolkit.streamCall(
+                "tool-1", {"id": "call-2", "name": "status", "arguments": {}}
+            )
+        ]
 
     assert version["version"] == "1.0.0"
+    assert snake_models[0]["capabilities"]["reasoning"] is True
     assert models[0]["id"] == "m1"
+    assert models[0]["capabilities"]["reasoning"] is True
+    assert snake_tools == []
     assert tools == []
+    assert snake_definition.info["title"] == "demo"
+    assert definition.info["title"] == "demo"
+    assert snake_events == [{"event": "DONE", "data": {"ok": True}}]
+    assert events == [{"event": "DONE", "data": {"ok": True}}]

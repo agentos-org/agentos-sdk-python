@@ -1,3 +1,5 @@
+import pytest
+
 from agentos_sdk.normalizers import (
     cron_create_defaults,
     normalize_agent_event_name,
@@ -70,3 +72,26 @@ def test_event_and_model_info_normalization():
     assert model["task"] == "embedding"
     assert model["input"] == ["text"]
     assert model["capabilities"]["stream"] is True
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "expected_reasoning"),
+    [
+        ({"reasoning": True}, True),
+        ({"reasoning": False}, False),
+        ({}, False),
+    ],
+)
+def test_model_info_preserves_server_reasoning_capability(
+    capabilities, expected_reasoning
+):
+    model = normalize_model_info(
+        {
+            "id": "m1",
+            "name": "reasoning-looking-model-name",
+            "task": "chat",
+            "capabilities": capabilities,
+        }
+    )
+
+    assert model["capabilities"]["reasoning"] is expected_reasoning

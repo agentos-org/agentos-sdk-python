@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Iterable, Mapping
+from typing import Any, AsyncGenerator, Iterable, Mapping
 from urllib.parse import urljoin
 
 import httpx
@@ -137,7 +137,7 @@ class ApiClient:
         return body
 
 
-async def iter_sse(response: httpx.Response) -> AsyncIterator[SseEvent]:
+async def iter_sse(response: httpx.Response) -> AsyncGenerator[SseEvent, None]:
     buffer: list[str] = []
     try:
         async for line in response.aiter_lines():

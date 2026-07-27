@@ -24,6 +24,8 @@ from .protocol import (
     TaskStatus,
     ToolDto,
     ToolServerDto,
+    ToolStream,
+    ToolStreamEvent,
 )
 from .sdk import AgentOSSDK
 from .transport import ApiClient, ApiError, SseEvent
@@ -56,4 +58,6 @@ __all__ = [
     "ToolDto",
     "ToolReturn",
     "ToolServerDto",
+    "ToolStream",
+    "ToolStreamEvent",
 ]

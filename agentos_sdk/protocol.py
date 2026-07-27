@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, AsyncIterator, Literal, Protocol, TypedDict, runtime_checkable
+
+from typing_extensions import NotRequired
 
 JsonMap = dict[str, Any]
 ContentType = Literal["text", "imageUrl"]
@@ -178,6 +180,21 @@ class Session(TypedDict):
 class ToolReturn(TypedDict):
     id: str
     result: Any
+
+
+class ToolStreamEvent(TypedDict):
+    event: str
+    data: Any
+    id: NotRequired[str]
+
+
+@runtime_checkable
+class ToolStream(Protocol):
+    def __aiter__(self) -> AsyncIterator[ToolStreamEvent]: ...
+
+    async def __anext__(self) -> ToolStreamEvent: ...
+
+    async def aclose(self) -> None: ...
 
 
 class EventToolReturn(TypedDict):

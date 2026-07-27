@@ -6,6 +6,11 @@
 - Added paginated AgentKit history, summary history, and process history APIs.
 - Added child-session routing and structured function-call lifecycle errors.
 - Added ToolKit server metadata types and hardened SSE parsing.
+- Added automatic app registration Bearer authentication to ToolKit list and load requests.
+- Added one-time app token refresh and retry for ToolKit requests that return 401 or 403.
+- Added `sdk.toolkit.call()` for non-streaming tool function calls.
+- Added `sdk.toolkit.stream_call()` / `streamCall()` with typed stream events and safe
+  response closure after normal completion, errors, cancellation, or explicit early close.
 - **Breaking:** Replaced `AgentOSEventHandler.on_call_app` / `onCallApp` with `on_app_event` / `onAppEvent`.
 
 ## 0.1.0 - 2026-06-12

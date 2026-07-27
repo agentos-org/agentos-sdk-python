@@ -117,6 +117,7 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
             "vision": bool(raw_caps.get("vision")),
             "tool_call": bool(raw_caps.get("tool_call")),
             "stream": bool(raw_caps.get("stream", True)),
+            "reasoning": bool(raw_caps.get("reasoning", False)),
         },
         "isRemote": bool(item.get("isRemote", False)),
         "isCustom": bool(item.get("isCustom", False)),
