@@ -71,6 +71,7 @@ class ApiClient:
             params=_clean_query(query),
             json=data if data is not None else None,
             headers=dict(headers or {}),
+            extensions={"timeout": {"read": None}},
         )
         response = await self._client.send(request, stream=True)
         if response.is_error:

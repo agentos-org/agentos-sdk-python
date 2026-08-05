@@ -41,7 +41,7 @@ async def main():
         print(tasks)
 ```
 
-SDK 默认使用 snake_case 方法名，同时为常用迁移场景提供 camelCase 别名，例如 `registerBundle`、`listTasks`、`chatSimple`、`listModels` 和 `loadTool`。
+SDK 默认使用 snake_case 方法名，同时为常用迁移场景提供 camelCase 别名，例如 `registerBundle`、`listTasks`、`chatSimple`、`listModels`、`loadTool`、`getPeers` 和 `listTransfers`。
 
 ## 传输层
 
@@ -61,7 +61,7 @@ sdk = AgentOSSDK(
 
 ## Token 处理
 
-`sdk.agentos.register_bundle(...)` 会保存当前 app token。`sdk.agentkit` 和 `sdk.cronkit` 下的受保护 facade 方法会自动使用该 token。
+`sdk.agentos.register_bundle(...)` 会保存当前 app token。`sdk.agentkit`、`sdk.cronkit`、`sdk.authkit`、`sdk.discoverykit` 和 `sdk.transferkit` 下的受保护 facade 方法会自动使用该 token。
 
 如果请求遇到 HTTP `401`、HTTP `403`，或响应文本包含可识别的 token 失效信息，SDK 会使用同一个 bundle 重新注册一次，并重试当前请求一次。SDK 会保存 bundle 的防御性副本，因此刷新 token 时会保留原始 `opentoolServers` 声明。
 
@@ -279,6 +279,76 @@ async def consume_streaming_function(sdk, streaming_tool_id):
 高层 ToolKit 的列表、加载、调用和流式调用方法会自动使用
 `register_bundle()` 返回的 Bearer token，遇到 401/403 时会刷新 token 并重试
 一次。`load_tool()` 返回 `OpenToolDefinition` 包装对象，用于保留原始 JSON 定义。
+
+## AuthKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    auth = await sdk.authkit.authorize({"scopes": ["profile"], "appName": "Demo"})
+    print(auth["requestId"], auth["status"])
+
+    status = await sdk.authkit.get_status(request_id=auth["requestId"])
+    if status.get("authCode"):
+        token_resp = await sdk.authkit.exchange_token(
+            request={"authCode": status["authCode"]}
+        )
+        user = await sdk.authkit.get_user_info(access_token=token_resp["accessToken"])
+        print(user["name"])
+
+    await sdk.authkit.revoke({"bundleId": "com.other.app"})
+```
+
+## DiscoveryKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    await sdk.discoverykit.register({"receivePolicy": "autoAccept"})
+
+    peers = await sdk.discoverykit.get_peers()
+    print(peers)
+
+    self_info = await sdk.discoverykit.get_self()
+    print(self_info["deviceName"], self_info["registered"])
+
+    async for event in sdk.discoverykit.stream_peers():
+        print(event["type"], event["device"]["name"])
+
+    await sdk.discoverykit.unregister()
+```
+
+## TransferKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    session = await sdk.transferkit.send(
+        request={
+            "targetDeviceId": "device-abc",
+            "files": [
+                {"fileName": "photo.jpg", "size": 1024, "filePath": "/tmp/photo.jpg"}
+            ],
+        }
+    )
+    print(session["transferId"], session["state"])
+
+    transfers = await sdk.transferkit.list_transfers()
+
+    async for progress in sdk.transferkit.stream_progress(
+        transfer_id=session["transferId"]
+    ):
+        print(progress["progress"])
+
+    await sdk.transferkit.set_policy(request={"policy": "autoAccept"})
+    policy = await sdk.transferkit.get_policy()
+
+    history = await sdk.transferkit.get_history()
+    await sdk.transferkit.clear_history()
+```
 
 ## 直接使用低层 Client
 

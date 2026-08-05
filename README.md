@@ -41,7 +41,7 @@ async def main():
         print(tasks)
 ```
 
-`AgentOSSDK` also exposes TS-style camelCase aliases for common migration paths, such as `registerBundle`, `listTasks`, `chatSimple`, `listModels`, and `loadTool`.
+`AgentOSSDK` also exposes TS-style camelCase aliases for common migration paths, such as `registerBundle`, `listTasks`, `chatSimple`, `listModels`, `loadTool`, `getPeers`, and `listTransfers`.
 
 ## Transport
 
@@ -61,7 +61,7 @@ Use `async with AgentOSSDK(...)` or call `await sdk.aclose()` when done.
 
 ## Token Handling
 
-`sdk.agentos.register_bundle(...)` stores the active app token. Protected facade methods in `sdk.agentkit` and `sdk.cronkit` use that token automatically.
+`sdk.agentos.register_bundle(...)` stores the active app token. Protected facade methods in `sdk.agentkit`, `sdk.cronkit`, `sdk.authkit`, `sdk.discoverykit`, and `sdk.transferkit` use that token automatically.
 
 If a protected call fails with HTTP `401`, HTTP `403`, or recognizable invalid-token text, the SDK re-runs registration for the same bundle once and retries the call. The cached bundle is a defensive copy and retains its `opentoolServers` declarations during refresh.
 
@@ -282,6 +282,76 @@ The high-level ToolKit list, load, call, and stream-call methods use the bearer
 token returned by `register_bundle()` and refresh it once after a 401/403
 response. `load_tool()` returns an `OpenToolDefinition` wrapper that preserves
 the raw JSON definition.
+
+## AuthKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    auth = await sdk.authkit.authorize({"scopes": ["profile"], "appName": "Demo"})
+    print(auth["requestId"], auth["status"])
+
+    status = await sdk.authkit.get_status(request_id=auth["requestId"])
+    if status.get("authCode"):
+        token_resp = await sdk.authkit.exchange_token(
+            request={"authCode": status["authCode"]}
+        )
+        user = await sdk.authkit.get_user_info(access_token=token_resp["accessToken"])
+        print(user["name"])
+
+    await sdk.authkit.revoke({"bundleId": "com.other.app"})
+```
+
+## DiscoveryKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    await sdk.discoverykit.register({"receivePolicy": "autoAccept"})
+
+    peers = await sdk.discoverykit.get_peers()
+    print(peers)
+
+    self_info = await sdk.discoverykit.get_self()
+    print(self_info["deviceName"], self_info["registered"])
+
+    async for event in sdk.discoverykit.stream_peers():
+        print(event["type"], event["device"]["name"])
+
+    await sdk.discoverykit.unregister()
+```
+
+## TransferKit
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+
+    session = await sdk.transferkit.send(
+        request={
+            "targetDeviceId": "device-abc",
+            "files": [
+                {"fileName": "photo.jpg", "size": 1024, "filePath": "/tmp/photo.jpg"}
+            ],
+        }
+    )
+    print(session["transferId"], session["state"])
+
+    transfers = await sdk.transferkit.list_transfers()
+
+    async for progress in sdk.transferkit.stream_progress(
+        transfer_id=session["transferId"]
+    ):
+        print(progress["progress"])
+
+    await sdk.transferkit.set_policy(request={"policy": "autoAccept"})
+    policy = await sdk.transferkit.get_policy()
+
+    history = await sdk.transferkit.get_history()
+    await sdk.transferkit.clear_history()
+```
 
 ## Direct Clients
 

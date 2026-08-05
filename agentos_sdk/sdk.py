@@ -10,10 +10,13 @@ import httpx
 
 from agentos_sdk.clients.agentkit import AgentKitClient
 from agentos_sdk.clients.appkit import AppKitClient
+from agentos_sdk.clients.authkit import AuthKitClient
 from agentos_sdk.clients.cronkit import CronKitClient
+from agentos_sdk.clients.discoverykit import DiscoveryKitClient
 from agentos_sdk.clients.modelkit import ModelKitClient
 from agentos_sdk.clients.systemkit import SystemKitClient
 from agentos_sdk.clients.toolkit import ToolKitClient
+from agentos_sdk.clients.transferkit import TransferKitClient
 from agentos_sdk.handlers import (
     AgentMessageHandler,
     AgentOSEventHandler,
@@ -67,6 +70,9 @@ class AgentOSSDK:
         self.appKit = AppKitClient(self.api_client)
         self.agentKit = AgentKitClient(self.api_client)
         self.cronKit = CronKitClient(self.api_client)
+        self.authKit = AuthKitClient(self.api_client)
+        self.discoveryKit = DiscoveryKitClient(self.api_client)
+        self.transferKit = TransferKitClient(self.api_client)
         self.modelKit = ModelKitClient(self.api_client)
         self.toolKit = ToolKitClient(self.api_client)
         self._tokens: dict[_AppAuthKey, str] = {}
@@ -77,6 +83,9 @@ class AgentOSSDK:
         self.agentos = AgentOSModule(self)
         self.agentkit = AgentKitModule(self)
         self.cronkit = CronKitModule(self)
+        self.authkit = AuthKitModule(self)
+        self.discoverykit = DiscoveryKitModule(self)
+        self.transferkit = TransferKitModule(self)
         self.modelkit = ModelKitModule(self)
         self.toolkit = ToolKitModule(self)
 
@@ -738,6 +747,173 @@ class ToolKitModule:
     loadTool = load_tool
     streamCall = stream_call
     subscribeToolEvents = subscribe_tool_events
+
+
+class AuthKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def authorize(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.authKit.authorize(token, request)
+        )
+
+    async def get_status(self, *, request_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.authKit.get_status(token, request_id)
+        )
+
+    async def exchange_token(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.authKit.exchange_token(token, request)
+        )
+
+    async def get_user_info(self, *, access_token: str) -> dict[str, Any]:
+        return await self._sdk.authKit.get_user_info(access_token)
+
+    async def revoke(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.authKit.revoke(token, request)
+        )
+
+    getStatus = get_status
+    exchangeToken = exchange_token
+    getUserInfo = get_user_info
+
+
+class DiscoveryKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def get_peers(self) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.discoveryKit.get_peers(token)
+        )
+
+    async def stream_peers(self) -> AsyncGenerator[dict[str, Any], None]:
+        context = await self._sdk._require_auth_context()
+        async for event in self._sdk.discoveryKit.stream_peers(context.token):
+            yield event
+
+    async def get_self(self) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.discoveryKit.get_self(token)
+        )
+
+    async def register(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.discoveryKit.register(token, request)
+        )
+
+    async def unregister(self) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.discoveryKit.unregister(token)
+        )
+
+    getPeers = get_peers
+    streamPeers = stream_peers
+    getSelf = get_self
+
+
+class TransferKitModule:
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def send(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.send(token, request)
+        )
+
+    async def list_transfers(self) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.list_transfers(token)
+        )
+
+    async def get_status(self, *, transfer_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.get_status(token, transfer_id)
+        )
+
+    async def stream_progress(
+        self, *, transfer_id: str
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        context = await self._sdk._require_auth_context()
+        async for event in self._sdk.transferKit.stream_progress(context.token, transfer_id):
+            yield event
+
+    async def cancel(self, *, transfer_id: str) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.cancel(token, transfer_id)
+        )
+
+    async def respond(
+        self, *, transfer_id: str, request: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.respond(token, transfer_id, request)
+        )
+
+    async def receive_stream(self) -> AsyncGenerator[dict[str, Any], None]:
+        context = await self._sdk._require_auth_context()
+        async for event in self._sdk.transferKit.receive_stream(context.token):
+            yield event
+
+    async def set_policy(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.set_policy(token, request)
+        )
+
+    async def get_policy(self) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.get_policy(token)
+        )
+
+    async def add_history(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.add_history(token, request)
+        )
+
+    async def get_history(
+        self, *, device_id: str | None = None, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.get_history(
+                token, device_id=device_id, user_id=user_id
+            )
+        )
+
+    async def delete_history(
+        self,
+        *,
+        record_id: str,
+        device_id: str | None = None,
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.delete_history(
+                token, record_id, device_id=device_id, user_id=user_id
+            )
+        )
+
+    async def clear_history(
+        self, *, device_id: str | None = None, user_id: str | None = None
+    ) -> dict[str, Any]:
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.transferKit.clear_history(
+                token, device_id=device_id, user_id=user_id
+            )
+        )
+
+    listTransfers = list_transfers
+    getStatus = get_status
+    streamProgress = stream_progress
+    receiveStream = receive_stream
+    setPolicy = set_policy
+    getPolicy = get_policy
+    addHistory = add_history
+    getHistory = get_history
+    deleteHistory = delete_history
+    clearHistory = clear_history
 
 
 async def _identity(value: Any) -> Any:
