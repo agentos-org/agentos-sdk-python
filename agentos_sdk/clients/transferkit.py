@@ -92,16 +92,6 @@ class TransferKitClient:
             headers=_auth(bearer_token),
         )
 
-    async def add_history(
-        self, bearer_token: str, request: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/transferkit/history",
-            method="POST",
-            headers=_auth(bearer_token),
-            data=dict(request),
-        )
-
     async def get_history(
         self,
         bearer_token: str,
@@ -150,7 +140,6 @@ class TransferKitClient:
     receiveStream = receive_stream
     setPolicy = set_policy
     getPolicy = get_policy
-    addHistory = add_history
     getHistory = get_history
     deleteHistory = delete_history
     clearHistory = clear_history

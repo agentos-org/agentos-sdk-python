@@ -868,11 +868,6 @@ class TransferKitModule:
             lambda token: self._sdk.transferKit.get_policy(token)
         )
 
-    async def add_history(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.add_history(token, request)
-        )
-
     async def get_history(
         self, *, device_id: str | None = None, user_id: str | None = None
     ) -> list[dict[str, Any]]:
@@ -910,7 +905,6 @@ class TransferKitModule:
     receiveStream = receive_stream
     setPolicy = set_policy
     getPolicy = get_policy
-    addHistory = add_history
     getHistory = get_history
     deleteHistory = delete_history
     clearHistory = clear_history
