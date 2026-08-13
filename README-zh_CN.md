@@ -253,12 +253,13 @@ async with AgentOSSDK() as sdk:
     )
     print(result)
 
-    async for event in sdk.toolkit.subscribe_tool_events("daemon-api-key"):
-        print(event)
 ```
 
 当 `registration["opentoolServers"]` 中的记录状态为 `running` 时，它也会包含
 解析后的 `id`；上例使用 `list_tool()`，以便按 `server.name` 选择正在运行的工具。
+
+`subscribe_tool_events()` 仅为旧版直连 daemon 的部署方式保留。AgentOS API
+网关不公开已弃用的 `/toolkit/events` 端点。
 
 `stream_call()` 只适用于工具服务明确支持 `streamCall` 的函数。调用这类函数时，
 应保留 stream，并在 consumer 提前结束时将其关闭：
@@ -349,6 +350,11 @@ async with AgentOSSDK() as sdk:
     history = await sdk.transferkit.get_history()
     await sdk.transferkit.clear_history()
 ```
+
+`list_tool()` 的返回类型为 `list[ToolDto]`，并暴露 daemon 0.5 元数据。可选
+`server` 标识使用 `namespace`、`name` 和 `version`；
+`materializedArtifactDigest` 在可用时标识已安装内容，`contentState` 表示内容
+是否为最新状态。
 
 ## 直接使用低层 Client
 

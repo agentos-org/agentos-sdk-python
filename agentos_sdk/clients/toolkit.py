@@ -5,7 +5,13 @@ from typing import Any, AsyncGenerator, AsyncIterator, Mapping
 
 import httpx
 
-from agentos_sdk.protocol import OpenToolDefinition, ToolDto, ToolStream, ToolStreamEvent
+from agentos_sdk.protocol import (
+    OpenToolDefinition,
+    ToolDto,
+    ToolLifecycleEventDto,
+    ToolStream,
+    ToolStreamEvent,
+)
 from agentos_sdk.transport import ApiClient, SseEvent, iter_sse
 
 
@@ -81,7 +87,7 @@ class ToolKitClient:
         self,
         daemon_api_key: str,
         snapshot: bool = True,
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncIterator[ToolLifecycleEventDto]:
         response = await self.api_client.request_stream(
             "/toolkit/events",
             query={"snapshot": "1" if snapshot else "0"},

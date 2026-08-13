@@ -64,7 +64,9 @@ async def test_tool_events_skip_ready_and_send_daemon_key():
             200,
             content=(
                 "event: ready\ndata: {}\n\n"
-                'event: updated\ndata: {"type":"updated","tool":{"id":"tool-1"}}\n\n'
+                'event: updated\ndata: {"type":"updated","reason":"refresh",'
+                '"occurredAt":"2026-08-13T06:00:00.000Z",'
+                '"tool":{"id":"tool-1"}}\n\n'
             ),
             headers={"content-type": "text/event-stream"},
         )
@@ -76,7 +78,14 @@ async def test_tool_events_skip_ready_and_send_daemon_key():
 
     assert captured["key"] == "daemon-key"
     assert captured["snapshot"] == "1"
-    assert events == [{"type": "updated", "tool": {"id": "tool-1"}}]
+    assert events == [
+        {
+            "type": "updated",
+            "reason": "refresh",
+            "occurredAt": "2026-08-13T06:00:00.000Z",
+            "tool": {"id": "tool-1"},
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -89,7 +98,13 @@ async def test_list_tool_preserves_server_metadata_and_has_public_type():
             "port": 9001,
             "status": "running",
             "serverId": "server-1",
-            "server": {"repo": "native", "name": "websearch", "tag": "1.2.0"},
+            "server": {
+                "namespace": "native",
+                "name": "websearch",
+                "version": "1.2.0",
+            },
+            "materializedArtifactDigest": "sha256:demo",
+            "contentState": "current",
             "futureField": True,
         }
     ]

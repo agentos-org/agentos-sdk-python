@@ -8,6 +8,7 @@ JsonMap = dict[str, Any]
 ContentType = Literal["text", "imageUrl"]
 ModelTask = Literal["chat", "embedding", "asr", "tts"]
 Modality = Literal["text", "image", "audio", "video"]
+ToolContentState = Literal["unknown", "current", "updatePending", "broken"]
 OpenToolRegistrationStatusValue = Literal["running", "starting", "notFound"]
 HistoryTurnStatusValue = Literal["running", "done", "error", "stopped"]
 
@@ -48,9 +49,9 @@ class OpenToolServerDeclaration(TypedDict):
 
 
 class OpenToolResolvedServer(TypedDict):
-    repo: str
+    namespace: str
     name: str
-    tag: str
+    version: str
 
 
 class OpenToolRegistration(TypedDict):
@@ -203,9 +204,9 @@ class EventToolReturn(TypedDict):
 
 
 class ToolServerDto(TypedDict):
-    repo: str
+    namespace: str
     name: str
-    tag: str
+    version: str
 
 
 class ToolDto(TypedDict):
@@ -216,6 +217,15 @@ class ToolDto(TypedDict):
     status: NotRequired[str]
     serverId: NotRequired[str]
     server: NotRequired[ToolServerDto]
+    materializedArtifactDigest: NotRequired[str]
+    contentState: NotRequired[ToolContentState]
+
+
+class ToolLifecycleEventDto(TypedDict):
+    type: str
+    reason: str
+    occurredAt: str
+    tool: ToolDto
 
 
 class OpenToolDefinition:

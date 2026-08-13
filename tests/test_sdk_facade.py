@@ -14,7 +14,25 @@ async def test_register_bundle_stores_token_and_cron_uses_it():
     async def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/appkit/register":
             state["register_count"] += 1
-            return httpx.Response(200, json={"token": "token-1"})
+            assert b'"opentoolServers"' in request.read()
+            return httpx.Response(
+                200,
+                json={
+                    "token": "token-1",
+                    "opentoolServers": [
+                        {
+                            "ref": "websearch",
+                            "status": "running",
+                            "id": "tool-1",
+                            "server": {
+                                "namespace": "opentool-server",
+                                "name": "websearch",
+                                "version": "1.0.0",
+                            },
+                        }
+                    ],
+                },
+            )
         if request.url.path == "/cronkit/task/list":
             state["auth"] = request.headers["authorization"]
             return httpx.Response(200, json=[])
@@ -23,10 +41,16 @@ async def test_register_bundle_stores_token_and_cron_uses_it():
     async with AgentOSSDK(
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
     ) as sdk:
-        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        registration = await sdk.agentos.register_bundle(
+            {
+                "bundleId": "com.demo.app",
+                "opentoolServers": [{"ref": "websearch", "name": "websearch"}],
+            }
+        )
         tasks = await sdk.cronkit.list_tasks(limit=10)
 
     assert tasks == []
+    assert registration["opentoolServers"][0]["server"]["namespace"] == "opentool-server"
     assert state["auth"] == "Bearer token-1"
 
 
@@ -281,7 +305,11 @@ async def test_register_returns_opentool_statuses_and_refresh_preserves_bundle_c
                             "ref": "web",
                             "status": "running",
                             "id": "tool-1",
-                            "server": {"repo": "native", "name": "web", "tag": "1.2.0"},
+                            "server": {
+                                "namespace": "native",
+                                "name": "web",
+                                "version": "1.2.0",
+                            },
                         },
                         {"ref": "stock", "status": "starting", "name": "stock"},
                         {"ref": "crawler", "status": "notFound", "name": "crawler"},
@@ -317,7 +345,7 @@ async def test_register_returns_opentool_statuses_and_refresh_preserves_bundle_c
 
 @pytest.mark.asyncio
 async def test_subscribe_dispatches_app_events_to_snake_and_camel_handlers():
-    server = {"repo": "native", "name": "web", "tag": "1.2.0"}
+    server = {"namespace": "native", "name": "web", "version": "1.2.0"}
     payloads = [
         {
             "version": 1,

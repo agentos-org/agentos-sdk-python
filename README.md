@@ -253,13 +253,15 @@ async with AgentOSSDK() as sdk:
     )
     print(result)
 
-    async for event in sdk.toolkit.subscribe_tool_events("daemon-api-key"):
-        print(event)
 ```
 
 `registration["opentoolServers"]` also contains the resolved `id` when its
 status is `running`; the example uses `list_tool()` so it can select the running
 tool by `server.name`.
+
+`subscribe_tool_events()` is retained for legacy direct-daemon deployments.
+The deprecated `/toolkit/events` endpoint is not exposed by the AgentOS API
+gateway.
 
 `stream_call()` is only appropriate for functions whose tool server explicitly
 supports `streamCall`. For such a function, retain the stream and close it when
@@ -352,6 +354,11 @@ async with AgentOSSDK() as sdk:
     history = await sdk.transferkit.get_history()
     await sdk.transferkit.clear_history()
 ```
+
+`list_tool()` is typed as `list[ToolDto]` and exposes daemon 0.5 metadata. Its
+optional `server` identity uses `namespace`, `name`, and `version`;
+`materializedArtifactDigest` identifies installed content when available, and
+`contentState` reports whether it is current.
 
 ## Direct Clients
 

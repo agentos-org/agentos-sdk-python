@@ -2,6 +2,10 @@
 
 ## 0.2.0 - 2026-07-17
 
+- **Breaking:** Updated OpenTool server identities to daemon 0.5
+  `namespace` / `name` / `version` fields.
+- Added public `ToolContentState` and `ToolLifecycleEventDto` types.
+- Added `materializedArtifactDigest` and `contentState` ToolKit metadata.
 - Added OpenTool server declarations, registration statuses, and AppKit provisioning/availability events.
 - Added paginated AgentKit history, summary history, and process history APIs.
 - Added child-session routing and structured function-call lifecycle errors.
