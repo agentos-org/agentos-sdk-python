@@ -305,35 +305,9 @@ class AgentKitModule:
     def __init__(self, sdk: AgentOSSDK) -> None:
         self._sdk = sdk
 
-    async def get_agent(self, *, agent_id: str) -> dict[str, Any]:
+    async def init_session(self, *, capability: Mapping[str, Any]) -> dict[str, Any]:
         return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.get_agent(token, agent_id)
-        )
-
-    async def create_agent(self, *, agent: Mapping[str, Any]) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.create_agent(token, agent)
-        )
-
-    async def update_agent(
-        self, *, agent_id: str, agent: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.update_agent(token, agent_id, agent)
-        )
-
-    async def delete_agent(self, *, agent_id: str) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.delete_agent(token, agent_id)
-        )
-
-    async def init_session(
-        self, *, agent_id: str | None = None, capability: Mapping[str, Any] | None = None
-    ) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.agentKit.init_session(
-                token, agent_id=agent_id, capability=capability
-            )
+            lambda token: self._sdk.agentKit.init_session(token, capability=capability)
         )
 
     async def init_simple(self, *, simple_capability: Mapping[str, Any]) -> dict[str, Any]:
@@ -648,10 +622,6 @@ class AgentKitModule:
             "message": str(error.cause),
         }
 
-    getAgent = get_agent
-    createAgent = create_agent
-    updateAgent = update_agent
-    deleteAgent = delete_agent
     initSession = init_session
     initSimple = init_simple
     chatSimple = chat_simple

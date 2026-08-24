@@ -62,20 +62,20 @@ async def test_auth_failure_registers_bundle_again_and_retries_once():
         if request.url.path == "/appkit/register":
             state["register_count"] += 1
             return httpx.Response(200, json={"token": f"token-{state['register_count']}"})
-        if request.url.path == "/agentkit/agent":
+        if request.url.path == "/agentkit/initSession":
             state["tokens"].append(request.headers["authorization"])
             if request.headers["authorization"] == "Bearer token-1":
                 return httpx.Response(401, json={"error": "invalid app token"})
-            return httpx.Response(200, json={"agentId": "agent-1"})
+            return httpx.Response(200, json={"sessionId": "session-1"})
         raise AssertionError(f"Unhandled {request.method} {request.url.path}")
 
     async with AgentOSSDK(
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
     ) as sdk:
         await sdk.agentos.register_bundle({"bundleId": "com.demo.app", "appGroupId": "grp"})
-        agent = await sdk.agentkit.get_agent(agent_id="agent-1")
+        session = await sdk.agentkit.init_session(capability={"systemPrompt": "hello"})
 
-    assert agent["agentId"] == "agent-1"
+    assert session["sessionId"] == "session-1"
     assert state["register_count"] == 2
     assert state["tokens"] == ["Bearer token-1", "Bearer token-2"]
 
@@ -316,10 +316,10 @@ async def test_register_returns_opentool_statuses_and_refresh_preserves_bundle_c
                     ],
                 },
             )
-        if request.url.path == "/agentkit/agent":
+        if request.url.path == "/agentkit/initSession":
             if request.headers["authorization"] == "Bearer token-1":
                 return httpx.Response(401, json={"error": "invalid app token"})
-            return httpx.Response(200, json={"agentId": "agent-1"})
+            return httpx.Response(200, json={"sessionId": "session-1"})
         raise AssertionError(request.url.path)
 
     async with AgentOSSDK(
@@ -329,7 +329,7 @@ async def test_register_returns_opentool_statuses_and_refresh_preserves_bundle_c
             {"bundleId": "com.demo.app", "opentoolServers": declarations}
         )
         declarations[0]["name"] = "mutated"
-        await sdk.agentkit.get_agent(agent_id="agent-1")
+        await sdk.agentkit.init_session(capability={"systemPrompt": "hello"})
 
     expected = {
         "bundleId": "com.demo.app",

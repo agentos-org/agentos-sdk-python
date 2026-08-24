@@ -129,7 +129,9 @@ class ChatHandler(AgentMessageHandler):
 
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
-    session = await sdk.agentkit.init_session()
+    session = await sdk.agentkit.init_session(
+        capability={"systemPrompt": "你是一个乐于助人的助手。"}
+    )
     await sdk.agentkit.chat(
         session,
         {"content": [{"type": "text", "message": "Hello"}]},
@@ -151,7 +153,27 @@ messages = await sdk.agentkit.history_process(
 
 message、chunk 和 function-call handler 会优先收到事件中的子 `sessionId`，缺失时回退到根 session。function-call 错误会通过 `FunctionCallLifecycleError` 传给 `on_error`，其 `stage` 为 `function_call_parse_failed`、`function_call_handler_failed` 或 `function_call_callback_failed`。
 
-AgentKit facade 包含 `get_agent`、`create_agent`、`update_agent`、`delete_agent`、`init_session`、`init_simple`、`chat`、`chat_simple`、`history`、`history_summary`、`history_process`、`stop`、`clear`、`callback` 和 `stream_callback`。
+AgentKit 0.3.0 对齐了仅以 session 为中心的网关契约。Agent CRUD 方法和
+`init_session(agent_id=...)` 调用方式已移除。子智能体应通过
+`Capability.subAgentList` 内联定义：
+
+```python
+session = await sdk.agentkit.init_session(
+    capability={
+        "systemPrompt": "协调任务。",
+        "subAgentList": [
+            {
+                "name": "researcher",
+                "capability": {"systemPrompt": "研究用户指定的主题。"},
+            }
+        ],
+    }
+)
+```
+
+AgentKit facade 包含 `init_session`、`init_simple`、`chat`、`chat_simple`、
+`history`、`history_summary`、`history_process`、`stop`、`clear`、`callback`
+和 `stream_callback`。
 
 ## CronKit
 
@@ -366,7 +388,10 @@ from agentos_sdk.transport import ApiClient
 
 api = ApiClient(base_url="http://localhost:8888")
 agentkit = AgentKitClient(api)
-agent = await agentkit.get_agent("bearer-token", "agent-id")
+session = await agentkit.init_session(
+    "bearer-token",
+    capability={"systemPrompt": "你是一个乐于助人的助手。"},
+)
 ```
 
 ## 开发验证

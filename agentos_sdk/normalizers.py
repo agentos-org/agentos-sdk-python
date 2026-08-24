@@ -53,11 +53,6 @@ def normalize_capability(capability: Mapping[str, Any]) -> dict[str, Any]:
     result = normalize_simple_capability(capability)
     result["timeoutSeconds"] = capability.get("timeoutSeconds", 3600)
     result["taskPipelineStrategy"] = capability.get("taskPipelineStrategy", "parallel")
-    if "reflectPromptList" in capability and capability["reflectPromptList"] is not None:
-        result["reflectPromptList"] = [
-            {**item, "llmConfig": normalize_llm_config(item.get("llmConfig"))}
-            for item in capability["reflectPromptList"]
-        ]
     if "llmConfigList" in capability and capability["llmConfigList"] is not None:
         result["llmConfigList"] = [normalize_llm_config(item) for item in capability["llmConfigList"]]
     return result

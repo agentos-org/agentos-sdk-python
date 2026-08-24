@@ -129,7 +129,9 @@ class ChatHandler(AgentMessageHandler):
 
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
-    session = await sdk.agentkit.init_session()
+    session = await sdk.agentkit.init_session(
+        capability={"systemPrompt": "You are a helpful assistant."}
+    )
     await sdk.agentkit.chat(
         session,
         {"content": [{"type": "text", "message": "Hello"}]},
@@ -151,7 +153,27 @@ messages = await sdk.agentkit.history_process(
 
 Message, chunk, and function-call handlers receive a child `sessionId` when the event supplies one, otherwise the root session ID. Function-call failures passed to `on_error` use `FunctionCallLifecycleError` with `stage` equal to `function_call_parse_failed`, `function_call_handler_failed`, or `function_call_callback_failed`.
 
-Direct AgentKit methods include `get_agent`, `create_agent`, `update_agent`, `delete_agent`, `init_session`, `init_simple`, `chat`, `chat_simple`, `history`, `history_summary`, `history_process`, `stop`, `clear`, `callback`, and `stream_callback`.
+AgentKit 0.3.0 follows the session-only gateway contract. Agent CRUD methods and
+the `init_session(agent_id=...)` form have been removed. Define sub-agents inline
+with `Capability.subAgentList`:
+
+```python
+session = await sdk.agentkit.init_session(
+    capability={
+        "systemPrompt": "Coordinate the task.",
+        "subAgentList": [
+            {
+                "name": "researcher",
+                "capability": {"systemPrompt": "Research the requested topic."},
+            }
+        ],
+    }
+)
+```
+
+Direct AgentKit methods include `init_session`, `init_simple`, `chat`,
+`chat_simple`, `history`, `history_summary`, `history_process`, `stop`, `clear`,
+`callback`, and `stream_callback`.
 
 ## CronKit
 
@@ -370,7 +392,10 @@ from agentos_sdk.transport import ApiClient
 
 api = ApiClient(base_url="http://localhost:8888")
 agentkit = AgentKitClient(api)
-agent = await agentkit.get_agent("bearer-token", "agent-id")
+session = await agentkit.init_session(
+    "bearer-token",
+    capability={"systemPrompt": "You are a helpful assistant."},
+)
 ```
 
 ## Development

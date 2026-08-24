@@ -137,7 +137,6 @@ class AgentMessage(TypedDict):
     type: str
     content: Any
     createTime: str
-    agentId: NotRequired[str]
     parentTaskId: NotRequired[str]
     reasoningContent: NotRequired[str]
 
@@ -150,7 +149,6 @@ class AgentMessageChunk(TypedDict):
     type: str
     part: Any
     createTime: str
-    agentId: NotRequired[str]
     parentTaskId: NotRequired[str]
 
 

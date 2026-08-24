@@ -35,6 +35,27 @@ def test_capability_and_user_task_defaults():
     assert task["llmConfig"]["supportsToolCall"] is True
 
 
+def test_capability_preserves_inline_sub_agents():
+    sub_agents = [
+        {
+            "name": "researcher",
+            "capability": {
+                "systemPrompt": "research",
+                "subAgentList": [
+                    {"name": "reader", "capability": {"systemPrompt": "read"}}
+                ],
+            },
+        }
+    ]
+
+    capability = normalize_capability(
+        {"systemPrompt": "root", "subAgentList": sub_agents}
+    )
+
+    assert capability["subAgentList"] == sub_agents
+    assert "reflectPromptList" not in capability
+
+
 def test_cron_and_chat_request_serialization():
     cron = cron_create_defaults(
         {

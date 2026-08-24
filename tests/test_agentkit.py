@@ -13,6 +13,61 @@ from agentos_sdk import (
 
 
 @pytest.mark.asyncio
+async def test_agentkit_surface_matches_session_only_gateway():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        for name in (
+            "get_agent",
+            "getAgent",
+            "create_agent",
+            "createAgent",
+            "update_agent",
+            "updateAgent",
+            "delete_agent",
+            "deleteAgent",
+        ):
+            assert not hasattr(sdk.agentKit, name)
+            assert not hasattr(sdk.agentkit, name)
+
+
+@pytest.mark.asyncio
+async def test_init_session_posts_capability_without_agent_id_query():
+    captured = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/agentkit/initSession":
+            captured["params"] = dict(request.url.params)
+            captured["body"] = json.loads(request.content)
+            return httpx.Response(200, json={"sessionId": "session-1"})
+        raise AssertionError(f"Unhandled {request.method} {request.url.path}")
+
+    capability = {
+        "systemPrompt": "root",
+        "subAgentList": [
+            {
+                "name": "researcher",
+                "capability": {"systemPrompt": "research"},
+            }
+        ],
+    }
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        session = await sdk.agentkit.init_session(capability=capability)
+
+    assert session == {"sessionId": "session-1"}
+    assert captured["params"] == {}
+    assert captured["body"]["subAgentList"] == capability["subAgentList"]
+
+
+@pytest.mark.asyncio
 async def test_agentkit_chat_routes_function_call_to_callback():
     state = {"callback_body": None, "callback_session": None}
 

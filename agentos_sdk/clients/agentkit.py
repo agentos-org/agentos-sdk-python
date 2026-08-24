@@ -19,48 +19,17 @@ class AgentKitClient:
     async def get_version(self, bearer_token: str) -> dict[str, Any]:
         return await self.api_client.request("/agentkit/version", headers=_auth(bearer_token))
 
-    async def get_agent(self, bearer_token: str, agent_id: str) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/agentkit/agent", query={"agentId": agent_id}, headers=_auth(bearer_token)
-        )
-
-    async def create_agent(self, bearer_token: str, agent: Mapping[str, Any]) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/agentkit/agent/create",
-            method="POST",
-            headers=_auth(bearer_token),
-            data=dict(agent),
-        )
-
-    async def update_agent(
-        self, bearer_token: str, agent_id: str, agent: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/agentkit/agent/update",
-            method="POST",
-            query={"agentId": agent_id},
-            headers=_auth(bearer_token),
-            data=dict(agent),
-        )
-
-    async def delete_agent(self, bearer_token: str, agent_id: str) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/agentkit/agent/delete", query={"agentId": agent_id}, headers=_auth(bearer_token)
-        )
-
     async def init_session(
         self,
         bearer_token: str,
         *,
-        agent_id: str | None = None,
-        capability: Mapping[str, Any] | None = None,
+        capability: Mapping[str, Any],
     ) -> dict[str, Any]:
         return await self.api_client.request(
             "/agentkit/initSession",
             method="POST",
-            query={"agentId": agent_id} if agent_id else None,
             headers=_auth(bearer_token),
-            data=normalize_capability(capability) if capability else None,
+            data=normalize_capability(capability),
         )
 
     async def init_simple(
@@ -186,10 +155,6 @@ class AgentKitClient:
         )
 
     getVersion = get_version
-    getAgent = get_agent
-    createAgent = create_agent
-    updateAgent = update_agent
-    deleteAgent = delete_agent
     initSession = init_session
     initSimple = init_simple
     chatSimple = chat_simple
