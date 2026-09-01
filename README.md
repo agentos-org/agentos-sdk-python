@@ -153,7 +153,7 @@ messages = await sdk.agentkit.history_process(
 
 Message, chunk, and function-call handlers receive a child `sessionId` when the event supplies one, otherwise the root session ID. Function-call failures passed to `on_error` use `FunctionCallLifecycleError` with `stage` equal to `function_call_parse_failed`, `function_call_handler_failed`, or `function_call_callback_failed`.
 
-AgentKit 0.3.0 follows the session-only gateway contract. Agent CRUD methods and
+AgentKit 1.0.0 follows the session-only gateway contract. Agent CRUD methods and
 the `init_session(agent_id=...)` form have been removed. Define sub-agents inline
 with `Capability.subAgentList`:
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 - 2026-08-24
+## 1.0.0 - 2026-09-01
 
 - Updated AgentKit for the LiteAgent SDK 0.4 gateway contract.
 - Added support and coverage for recursively nested inline agents through

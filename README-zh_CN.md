@@ -153,7 +153,7 @@ messages = await sdk.agentkit.history_process(
 
 message、chunk 和 function-call handler 会优先收到事件中的子 `sessionId`，缺失时回退到根 session。function-call 错误会通过 `FunctionCallLifecycleError` 传给 `on_error`，其 `stage` 为 `function_call_parse_failed`、`function_call_handler_failed` 或 `function_call_callback_failed`。
 
-AgentKit 0.3.0 对齐了仅以 session 为中心的网关契约。Agent CRUD 方法和
+AgentKit 1.0.0 对齐了仅以 session 为中心的网关契约。Agent CRUD 方法和
 `init_session(agent_id=...)` 调用方式已移除。子智能体应通过
 `Capability.subAgentList` 内联定义：
 
