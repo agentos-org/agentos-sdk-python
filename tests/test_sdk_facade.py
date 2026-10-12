@@ -531,3 +531,91 @@ async def test_camel_case_aliases_work_on_facade_modules():
     assert definition.info["title"] == "demo"
     assert snake_events == [{"event": "DONE", "data": {"ok": True}}]
     assert events == [{"event": "DONE", "data": {"ok": True}}]
+
+
+@pytest.mark.asyncio
+async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_once():
+    state = {"register_count": 0, "attempts": []}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            state["register_count"] += 1
+            return httpx.Response(200, json={"token": f"token-v{state['register_count']}"})
+        if request.url.path == "/modelkit/app-models" and request.method == "POST":
+            state["attempts"].append(request.headers["authorization"])
+            if request.headers["authorization"] == "Bearer token-v1":
+                return httpx.Response(401, json={"error": "unauthorized"})
+            return httpx.Response(200, json={"success": True, "id": "router"})
+        if request.url.path.startswith("/modelkit/app-models/"):
+            assert request.headers["authorization"] == "Bearer token-v2"
+            return httpx.Response(200, json={"success": True})
+        raise AssertionError(f"Unhandled {request.method} {request.url.path}")
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        registered = await sdk.modelkit.register_app_model(
+            request={"id": "router", "name": "router"}
+        )
+        updated = await sdk.modelkit.update_app_model(
+            model_id="router", request={"name": "r2"}
+        )
+        toggled = await sdk.modelkit.toggle_app_model(model_id="router")
+        removed = await sdk.modelkit.unregister_app_model(model_id="router")
+
+    assert registered == {"success": True, "id": "router"}
+    assert updated == toggled == removed == {"success": True}
+    assert state["register_count"] == 2
+    assert state["attempts"] == ["Bearer token-v1", "Bearer token-v2"]
+
+
+@pytest.mark.asyncio
+async def test_modelkit_app_model_writes_require_register_bundle_first():
+    seen = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"success": True})
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        with pytest.raises(RuntimeError, match="Bearer token is not set"):
+            await sdk.modelkit.toggle_app_model(model_id="router")
+
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_modelkit_list_app_models_and_decision_need_no_registration():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert "authorization" not in request.headers
+        if request.url.path == "/modelkit/app-models":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/modelkit/decision":
+            return httpx.Response(200, json={"answers": {}})
+        raise AssertionError(f"Unhandled {request.method} {request.url.path}")
+
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        assert await sdk.modelkit.listAppModels() == []
+        response = await sdk.modelkit.decision.create(
+            {"state": "s", "questions": {"q": {"type": "noul", "instructions": "ok?"}}}
+        )
+
+    assert response == {"answers": {}}
+
+
+def test_modelkit_module_app_model_camel_case_aliases():
+    from agentos_sdk.sdk import ModelKitModule
+
+    for snake, camel in [
+        ("list_app_models", "listAppModels"),
+        ("register_app_model", "registerAppModel"),
+        ("update_app_model", "updateAppModel"),
+        ("unregister_app_model", "unregisterAppModel"),
+        ("toggle_app_model", "toggleAppModel"),
+    ]:
+        assert getattr(ModelKitModule, camel) is getattr(ModelKitModule, snake)

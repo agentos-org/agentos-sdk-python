@@ -3,8 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, AsyncIterator, Mapping
+from urllib.parse import quote
 
-from agentos_sdk.normalizers import normalize_model_info, serialize_chat_request
+from agentos_sdk.normalizers import (
+    normalize_app_model,
+    normalize_model_info,
+    serialize_chat_request,
+)
 from agentos_sdk.transport import ApiClient, iter_sse
 
 
@@ -108,13 +113,38 @@ class ModelKitTtsClient:
     listVoices = list_voices
 
 
+class ModelKitDecisionClient:
+    """Typed-question decisions via ``POST /modelkit/decision``.
+
+    Decision models (``task: "decision"``, llama.cpp ``/v1/systemone``) score
+    caller-provided options instead of generating text. No app token needed.
+    """
+
+    def __init__(self, api_client: ApiClient) -> None:
+        self.api_client = api_client
+
+    async def create(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await self.api_client.request(
+            "/modelkit/decision",
+            method="POST",
+            data=dict(request),
+        )
+
+
 class ModelKitClient:
+    """Task-oriented ModelKit client.
+
+    App-model write methods take the AppKit ``bearer_token`` explicitly; use
+    ``AgentOSSDK.modelkit`` to have it attached and refreshed automatically.
+    """
+
     def __init__(self, api_client: ApiClient | None = None) -> None:
         self.api_client = api_client or ApiClient()
         self.chat = ModelKitChatClient(self.api_client)
         self.embedding = ModelKitEmbeddingClient(self.api_client)
         self.asr = ModelKitAsrClient(self.api_client)
         self.tts = ModelKitTtsClient(self.api_client)
+        self.decision = ModelKitDecisionClient(self.api_client)
 
     async def list_models(self) -> list[dict[str, Any]]:
         data = await self.api_client.request("/modelkit/models")
@@ -123,5 +153,72 @@ class ModelKitClient:
     async def list_models_by_task(self, task: str) -> list[dict[str, Any]]:
         return [model for model in await self.list_models() if model["task"] == task]
 
+    async def list_app_models(self) -> list[dict[str, Any]]:
+        """List models registered by apps (``GET /modelkit/app-models``).
+
+        Public endpoint, no token required. Disabled models are included; check
+        ``isDisabled``.
+        """
+        data = await self.api_client.request("/modelkit/app-models")
+        return [normalize_app_model(item) for item in data]
+
+    async def register_app_model(
+        self, bearer_token: str, request: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Register (or replace) an app model (``POST /modelkit/app-models``).
+
+        Re-registering an id owned by the same app replaces it (``updated`` is
+        true). Raises ``ApiError`` with status 401 (missing/invalid token), 403
+        (``appBundleId`` mismatch), 409 (id owned by another app) or 400
+        (invalid body, unknown ``task``).
+        """
+        return await self.api_client.request(
+            "/modelkit/app-models",
+            method="POST",
+            headers=_auth(bearer_token),
+            data=dict(request),
+        )
+
+    async def update_app_model(
+        self, bearer_token: str, model_id: str, request: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Partially update an owned app model (``PUT /modelkit/app-models/<id>``)."""
+        return await self.api_client.request(
+            _app_model_path(model_id),
+            method="PUT",
+            headers=_auth(bearer_token),
+            data=dict(request),
+        )
+
+    async def unregister_app_model(self, bearer_token: str, model_id: str) -> dict[str, Any]:
+        """Remove an owned app model (``DELETE /modelkit/app-models/<id>``)."""
+        return await self.api_client.request(
+            _app_model_path(model_id),
+            method="DELETE",
+            headers=_auth(bearer_token),
+        )
+
+    async def toggle_app_model(self, bearer_token: str, model_id: str) -> dict[str, Any]:
+        """Flip an owned app model between enabled and disabled
+        (``POST /modelkit/app-models/<id>/toggle``)."""
+        return await self.api_client.request(
+            f"{_app_model_path(model_id)}/toggle",
+            method="POST",
+            headers=_auth(bearer_token),
+        )
+
     listModels = list_models
     listModelsByTask = list_models_by_task
+    listAppModels = list_app_models
+    registerAppModel = register_app_model
+    updateAppModel = update_app_model
+    unregisterAppModel = unregister_app_model
+    toggleAppModel = toggle_app_model
+
+
+def _app_model_path(model_id: str) -> str:
+    return f"/modelkit/app-models/{quote(model_id, safe='')}"
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"authorization": f"Bearer {token}"}

@@ -94,12 +94,19 @@ def normalize_agent_event_name(event_type: str) -> str:
     return event_type
 
 
+MODEL_TASKS = {"chat", "embedding", "asr", "tts", "decision"}
+MODALITIES = {"text", "image", "audio", "video", "decisions"}
+
+
+def _model_task(value: Any) -> str:
+    task = str(value if value is not None else "").lower()
+    return task if task in MODEL_TASKS else "chat"
+
+
 def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
-    task = str(item.get("task", item.get("type", ""))).lower()
-    if task not in {"chat", "embedding", "asr", "tts"}:
-        task = "chat"
+    task = _model_task(item.get("task", item.get("type", "")))
     raw_caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
-    return {
+    result: dict[str, Any] = {
         "id": str(item.get("id", "")),
         "name": str(item.get("name", "")),
         "alias": str(item.get("alias", "")),
@@ -116,15 +123,43 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
         },
         "isRemote": bool(item.get("isRemote", False)),
         "isCustom": bool(item.get("isCustom", False)),
+        "isAppModel": bool(item.get("isAppModel", False)),
     }
+    if item.get("appBundleId") is not None:
+        result["appBundleId"] = str(item["appBundleId"])
+    return result
+
+
+def normalize_app_model(item: Mapping[str, Any]) -> dict[str, Any]:
+    raw_caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+    result: dict[str, Any] = {
+        "id": str(item.get("id", "")),
+        "name": str(item.get("name", "")),
+        "alias": str(item.get("alias", "")),
+        "description": str(item.get("description") or ""),
+        "task": _model_task(item.get("task")),
+        "provider": str(item.get("provider") or ""),
+        "input": _modalities(item.get("input")),
+        "output": _modalities(item.get("output")),
+        "capabilities": {
+            "stream": bool(raw_caps.get("stream", True)),
+            "tool_call": bool(raw_caps.get("tool_call", False)),
+            "reasoning": bool(raw_caps.get("reasoning", False)),
+        },
+        "hasApiKey": bool(item.get("hasApiKey", False)),
+        "isDisabled": bool(item.get("isDisabled", False)),
+        "appBundleId": str(item.get("appBundleId") or ""),
+        "appName": str(item.get("appName") or ""),
+    }
+    if item.get("baseUrl") is not None:
+        result["baseUrl"] = str(item["baseUrl"])
+    if item.get("contextWindowSize") is not None:
+        result["contextWindowSize"] = item["contextWindowSize"]
+    return result
 
 
 def _modalities(value: Any) -> list[str]:
     if not isinstance(value, list) or not value:
         return ["text"]
-    result = [
-        str(item).lower()
-        for item in value
-        if str(item).lower() in {"text", "image", "audio", "video"}
-    ]
+    result = [str(item).lower() for item in value if str(item).lower() in MODALITIES]
     return result or ["text"]

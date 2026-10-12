@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 - Unreleased
+
+- Added ModelKit decision inference: task `"decision"`, modality `"decisions"`
+  and `sdk.modelkit.decision.create(...)` (`POST /modelkit/decision`), plus the
+  `DecisionRequest`, `DecisionQuestion`, `DecisionResponse`, `DecisionAnswer` and
+  `DecisionUsage` type declarations.
+- Added app model registration: `list_app_models`, `register_app_model`,
+  `update_app_model`, `unregister_app_model` and `toggle_app_model` for
+  `/modelkit/app-models` (with camelCase aliases). Write calls reuse the app token
+  from `register_bundle` and refresh it once on `401`. `ModelKitClient` exposes
+  the same methods with an explicit `bearer_token` argument.
+- Model info now reports `isAppModel` and `appBundleId` for models registered
+  by apps, and `AppModel*` type declarations were added.
+- Fixed models with `decisions` output being reported as `text` output.
+
 ## 1.0.0 - 2026-09-01
 
 - Updated AgentKit for the LiteAgent SDK 0.4 gateway contract.

@@ -227,6 +227,102 @@ ModelKit 还支持：
 - `sdk.modelkit.asr.transcribe(...)`
 - `sdk.modelkit.tts.synthesize(...)`
 - `sdk.modelkit.tts.list_voices()`
+- `sdk.modelkit.decision.create(...)`：带类型问题的 decision 推理，见下文
+- `sdk.modelkit.list_app_models()` 及 app model 注册相关方法，见下文
+
+### Decision
+
+Decision 模型（task 为 `"decision"`，由 llama.cpp `/v1/systemone` 提供）不生成
+文本，而是针对给定的 `state`，对带类型问题的选项打分。`POST /modelkit/decision`
+不需要 app token。
+
+```python
+async with AgentOSSDK() as sdk:
+    decision_models = await sdk.modelkit.list_models_by_task("decision")
+
+    response = await sdk.modelkit.decision.create(
+        {
+            "model": decision_models[0]["name"],  # 可选，缺省时由网关选择默认模型
+            "state": {"text": "我的订单迟迟不到，太让人生气了！"},
+            "questions": {
+                # 单选（选项 -> 描述）
+                "route": {
+                    "type": "choice",
+                    "instructions": "应该交给哪个团队处理？",
+                    "criteria": {
+                        "billing": "支付与发票",
+                        "support": "商品或物流问题",
+                    },
+                },
+                # 有序评分，2-10 个等级描述
+                "urgency": {
+                    "type": "score",
+                    "instructions": "这件事有多紧急？",
+                    "criteria": ["低", "中", "高"],
+                },
+                # 是/否判断，"criteria"（{"true": ..., "false": ...}）可选
+                "angry": {"type": "noul", "instructions": "用户是否生气了？"},
+            },
+            # "images": ["data:image/png;base64,..."],  # 支持图片输入的模型可用
+        }
+    )
+
+    route = response["answers"]["route"]
+    print(route["choice"], route["confidence"])
+    print(response["answers"]["urgency"]["score"], response["answers"]["angry"]["noul"])
+    print(response["usage"]["input_tokens"], response["usage"]["output_tokens"])
+```
+
+响应按服务端原样返回（使用 wire 字段名）。每个答案包含与问题 `type` 对应的字段
+（`choice` + `confidence`、`score` 或 `noul`）；`probabilities` 和 `legend` 原样透传。
+`agentos_sdk` 导出了 `DecisionRequest`、`DecisionQuestion`、`DecisionResponse`
+等 `TypedDict` 定义，可用于类型标注。
+
+### App model
+
+App 可以把自己的模型注册到网关。注册后的模型会出现在 `list_models()` /
+`list_models_by_task()` 中，并带有 `isAppModel: True` 与所属的 `appBundleId`。
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
+
+    # 注册（或替换）模型，只有 "id" 和 "name" 必填。
+    result = await sdk.modelkit.register_app_model(
+        request={
+            "id": "my-router",
+            "name": "my-router",
+            "task": "decision",
+            "baseUrl": "http://127.0.0.1:9000",
+            "apiKey": "upstream-secret",  # 由服务端保存，不会再返回
+        }
+    )
+    print(result.get("updated"))  # 替换了该 app 已有的同 id 模型时为 True
+
+    # 局部更新：未设置的字段保持不变。
+    await sdk.modelkit.update_app_model(
+        model_id="my-router", request={"description": "分流客服工单"}
+    )
+
+    # 启用/停用，无需删除。
+    await sdk.modelkit.toggle_app_model(model_id="my-router")
+
+    # 列出所有 app 注册的模型（公开接口，无需 token）。
+    for model in await sdk.modelkit.list_app_models():
+        print(model["id"], model["appBundleId"], model["isDisabled"])
+
+    await sdk.modelkit.unregister_app_model(model_id="my-router")
+```
+
+写操作会自动附带 app token，并在 `401` 时刷新一次。失败时抛出带服务端状态码的
+`ApiError`：`401` token 无效，`403` 不是所属 app 或 `appBundleId` 不匹配，
+`404` id 不存在，`409` id 属于其他 app，`400` 请求体非法或 `task` 未知。
+
+Decision 模型会被服务端规范化：输入为 `text`（可选 `image`），输出为
+`decisions`，`stream` / `tool_call` / `reasoning` 均为 `False`。底层
+`ModelKitClient`（`sdk.modelKit`）提供同样的 app model 方法，只是 bearer token
+作为第一个参数显式传入，例如 `sdk.modelKit.register_app_model(token, request)`。
+两者都提供 `registerAppModel`、`listAppModels` 等 camelCase 别名。
 
 ## ToolKit
 

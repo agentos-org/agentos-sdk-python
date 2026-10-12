@@ -3,6 +3,7 @@ import pytest
 from agentos_sdk.normalizers import (
     cron_create_defaults,
     normalize_agent_event_name,
+    normalize_app_model,
     normalize_capability,
     normalize_llm_config,
     normalize_model_info,
@@ -116,3 +117,55 @@ def test_model_info_preserves_server_reasoning_capability(
     )
 
     assert model["capabilities"]["reasoning"] is expected_reasoning
+
+
+def test_model_info_keeps_decision_task_and_decisions_modality():
+    model = normalize_model_info(
+        {
+            "id": "sys-1",
+            "name": "systemone",
+            "task": "decision",
+            "input": ["text", "image"],
+            "output": ["decisions"],
+        }
+    )
+
+    assert model["task"] == "decision"
+    assert model["input"] == ["text", "image"]
+    assert model["output"] == ["decisions"]
+
+
+def test_model_info_reports_app_model_ownership_only_when_present():
+    plain = normalize_model_info({"id": "m1", "task": "chat"})
+    owned = normalize_model_info(
+        {"id": "m2", "task": "chat", "isAppModel": True, "appBundleId": "com.demo.app"}
+    )
+
+    assert plain["isAppModel"] is False
+    assert "appBundleId" not in plain
+    assert owned["isAppModel"] is True
+    assert owned["appBundleId"] == "com.demo.app"
+
+
+def test_app_model_normalization_applies_defaults_and_drops_unknown_values():
+    model = normalize_app_model(
+        {
+            "id": "a1",
+            "name": "weird",
+            "task": "unknown-task",
+            "input": ["text", "hologram"],
+            "output": [],
+            "capabilities": {"tool_call": True},
+            "appBundleId": "com.demo.app",
+        }
+    )
+
+    assert model["task"] == "chat"
+    assert model["input"] == ["text"]
+    assert model["output"] == ["text"]
+    assert model["capabilities"] == {"stream": True, "tool_call": True, "reasoning": False}
+    assert model["hasApiKey"] is False
+    assert model["isDisabled"] is False
+    assert model["description"] == ""
+    assert model["appName"] == ""
+    assert "apiKey" not in model

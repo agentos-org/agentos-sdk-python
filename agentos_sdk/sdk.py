@@ -648,14 +648,56 @@ class ModelKitModule:
     def tts(self):
         return self._sdk.modelKit.tts
 
+    @property
+    def decision(self):
+        return self._sdk.modelKit.decision
+
     async def list_models(self) -> list[dict[str, Any]]:
         return await self._sdk.modelKit.list_models()
 
     async def list_models_by_task(self, task: str) -> list[dict[str, Any]]:
         return await self._sdk.modelKit.list_models_by_task(task)
 
+    async def list_app_models(self) -> list[dict[str, Any]]:
+        """List models registered by apps. No app registration needed."""
+        return await self._sdk.modelKit.list_app_models()
+
+    async def register_app_model(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+        """Register (or replace) a model owned by the current app.
+
+        Requires ``register_bundle`` first; the app token is attached automatically.
+        """
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.modelKit.register_app_model(token, request)
+        )
+
+    async def update_app_model(
+        self, *, model_id: str, request: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Partially update a model owned by the current app."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.modelKit.update_app_model(token, model_id, request)
+        )
+
+    async def unregister_app_model(self, *, model_id: str) -> dict[str, Any]:
+        """Remove a model owned by the current app."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.modelKit.unregister_app_model(token, model_id)
+        )
+
+    async def toggle_app_model(self, *, model_id: str) -> dict[str, Any]:
+        """Enable or disable a model owned by the current app."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.modelKit.toggle_app_model(token, model_id)
+        )
+
     listModels = list_models
     listModelsByTask = list_models_by_task
+    listAppModels = list_app_models
+    registerAppModel = register_app_model
+    updateAppModel = update_app_model
+    unregisterAppModel = unregister_app_model
+    toggleAppModel = toggle_app_model
 
 
 class ToolKitModule:

@@ -227,6 +227,106 @@ ModelKit also supports:
 - `sdk.modelkit.asr.transcribe(...)`
 - `sdk.modelkit.tts.synthesize(...)`
 - `sdk.modelkit.tts.list_voices()`
+- `sdk.modelkit.decision.create(...)`: typed-question decisions, see below
+- `sdk.modelkit.list_app_models()` and the app-model registration methods, see below
+
+### Decision
+
+Decision models (task `"decision"`, served by llama.cpp `/v1/systemone`) do not
+generate text. They score the options of typed questions about a given `state`.
+`POST /modelkit/decision` needs no app token.
+
+```python
+async with AgentOSSDK() as sdk:
+    decision_models = await sdk.modelkit.list_models_by_task("decision")
+
+    response = await sdk.modelkit.decision.create(
+        {
+            "model": decision_models[0]["name"],  # optional, the gateway picks a default
+            "state": {"text": "My order is late and I am furious!"},
+            "questions": {
+                # Pick one option (option -> description).
+                "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                        "billing": "Payment and invoices",
+                        "support": "Product or delivery problems",
+                    },
+                },
+                # Ordinal scale with 2-10 level descriptions.
+                "urgency": {
+                    "type": "score",
+                    "instructions": "How urgent is this?",
+                    "criteria": ["low", "medium", "high"],
+                },
+                # Yes/no judgement. "criteria" ({"true": ..., "false": ...}) is optional.
+                "angry": {"type": "noul", "instructions": "Is the user angry?"},
+            },
+            # "images": ["data:image/png;base64,..."],  # for models with image input
+        }
+    )
+
+    route = response["answers"]["route"]
+    print(route["choice"], route["confidence"])
+    print(response["answers"]["urgency"]["score"], response["answers"]["angry"]["noul"])
+    print(response["usage"]["input_tokens"], response["usage"]["output_tokens"])
+```
+
+The response is returned as sent by the server (wire field names). Each answer
+carries the field matching its question `type` (`choice` + `confidence`,
+`score`, or `noul`); `probabilities` and `legend` are passed through untouched.
+`agentos_sdk` exports `DecisionRequest`, `DecisionQuestion`, `DecisionResponse`
+and related `TypedDict` definitions for annotations.
+
+### App models
+
+Apps can register their own models into the gateway. Registered models show up
+in `list_models()` / `list_models_by_task()` with `isAppModel: True` and the
+owning `appBundleId`.
+
+```python
+async with AgentOSSDK() as sdk:
+    await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
+
+    # Register (or replace) a model. Only "id" and "name" are required.
+    result = await sdk.modelkit.register_app_model(
+        request={
+            "id": "my-router",
+            "name": "my-router",
+            "task": "decision",
+            "baseUrl": "http://127.0.0.1:9000",
+            "apiKey": "upstream-secret",  # stored by the server, never returned
+        }
+    )
+    print(result.get("updated"))  # True when an existing model of this app was replaced
+
+    # Partial update: unset fields stay unchanged.
+    await sdk.modelkit.update_app_model(
+        model_id="my-router", request={"description": "Routes support tickets"}
+    )
+
+    # Enable/disable without deleting.
+    await sdk.modelkit.toggle_app_model(model_id="my-router")
+
+    # List every app-registered model (public, no token needed).
+    for model in await sdk.modelkit.list_app_models():
+        print(model["id"], model["appBundleId"], model["isDisabled"])
+
+    await sdk.modelkit.unregister_app_model(model_id="my-router")
+```
+
+Write calls attach the app token automatically and refresh it once on `401`.
+They raise `ApiError` carrying the server status: `401` invalid token, `403`
+not the owning app or `appBundleId` mismatch, `404` unknown id, `409` the id
+belongs to another app, `400` invalid body or unknown `task`.
+
+Decision models are normalized by the server: input `text` (+ optional
+`image`), output `decisions`, and `stream` / `tool_call` / `reasoning` all
+`False`. The low-level `ModelKitClient` (`sdk.modelKit`) offers the same
+app-model methods with the bearer token as the first argument, for example
+`sdk.modelKit.register_app_model(token, request)`. camelCase aliases such as
+`registerAppModel` and `listAppModels` are available on both.
 
 ## ToolKit
 
