@@ -61,7 +61,7 @@ sdk = AgentOSSDK(
 
 ## Token 处理
 
-`sdk.agentos.register_bundle(...)` 会保存当前 app token。`sdk.agentkit`、`sdk.cronkit`、`sdk.authkit`、`sdk.discoverykit` 和 `sdk.transferkit` 下的受保护 facade 方法会自动使用该 token。
+`sdk.agentos.register_bundle(...)` 会保存当前 app token。`sdk.agentkit`、`sdk.cronkit`、`sdk.authkit`、`sdk.discoverykit`、`sdk.transferkit`、`sdk.harnesskit` 和 `sdk.notifykit` 下的受保护 facade 方法会自动使用该 token。
 
 如果请求遇到 HTTP `401`、HTTP `403`，或响应文本包含可识别的 token 失效信息，SDK 会使用同一个 bundle 重新注册一次，并重试当前请求一次。SDK 会保存 bundle 的防御性副本，因此刷新 token 时会保留原始 `opentoolServers` 声明。
 
@@ -474,9 +474,133 @@ async with AgentOSSDK() as sdk:
 `materializedArtifactDigest` 在可用时标识已安装内容，`contentState` 表示内容
 是否为最新状态。
 
+## HarnessKit
+
+HarnessKit 通过 Gateway 把请求转发到当前已注册 AppKit bundle 所对应的 Harness
+runtime。请先调用 `sdk.agentos.register_bundle()` 注册应用。安装型进程 App 需要声明
+`harnessKit` 才能获得 Harness runtime；内置 Harness App 使用宿主的默认 runtime。
+`sdk.harnesskit` 的所有方法都会使用当前 AppKit token，并在鉴权失败后重试一次。
+
+| 方法 | 参数 | 说明 |
+| --- | --- | --- |
+| `health()` | 无 | 通过已鉴权的 Gateway 路由检查 Harness runtime 健康状态。 |
+| `get_runtime()` / `switch_engine(engine=...)` | `engine` | 读取运行时引擎，或请求切换引擎。 |
+| `list_threads()` / `get_thread(thread_id=...)` | `thread_id` | 列出持久化会话线程，或读取单个线程快照。 |
+| `rename_thread(thread_id=..., title=...)` / `delete_thread(thread_id=...)` | `thread_id`、`title` | 修改线程标题，或删除空闲线程。 |
+| `start_run(thread_id=..., request=...)` | `thread_id`、run 请求 | 启动一次 Harness run 并返回其 `runId`。 |
+| `submit_command(thread_id=..., command=...)` | `thread_id`、命令 | 提交工作或控制命令；被拒绝的命令会返回其回执。 |
+| `events(thread_id=..., after_sequence=0, run_id=None)` | `thread_id`、`after_sequence`、`run_id` | 打开可续传的 SSE 事件流，返回带类型标注的事件。 |
+| `get_run_result(run_id=...)` | `run_id` | 读取 run 的当前结果或终态结果。 |
+| `get_operational_snapshot()` | 无 | 在运行时支持时读取运行状态快照。 |
+| `request(path, ...)` | 相对 Harness 的路径、`method`、`query`、`data`、`headers` | 通过 `/harnesskit/*` 调用其它 JSON Harness 端点。 |
+| `request_stream(path, ...)` | 与 `request` 相同 | 为其它 Harness 端点打开原始流式响应。 |
+
+```python
+import uuid
+
+from agentos_sdk import AgentOSSDK
+
+
+async def main():
+    async with AgentOSSDK() as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.harness-app"})
+
+        runtime = await sdk.harnesskit.get_runtime()
+        print("Harness 引擎:", runtime.get("activeEngine", runtime["engine"]))
+
+        accepted = await sdk.harnesskit.start_run(
+            thread_id="research-thread",
+            request={
+                "requestId": str(uuid.uuid4()),
+                "goal": "总结项目的最新进展",
+                "llmConfig": {
+                    "provider": "openai-compatible",
+                    "baseUrl": "http://127.0.0.1:1234/v1",
+                    "model": "local-model",
+                },
+            },
+        )
+
+        async for event in sdk.harnesskit.events(
+            thread_id="research-thread",
+            run_id=accepted["runId"],
+            after_sequence=0,
+        ):
+            print(event["type"], event["data"])
+```
+
+`events()` 返回异步生成器，首次迭代时才会建立连接。续传时把已处理的最后一个事件的
+`sequence` 作为 `after_sequence` 传入即可。如果某一帧不是 JSON 对象，会抛出
+`ValueError`。需要提前结束时，对生成器调用 `aclose()` 以释放连接：
+
+```python
+events = sdk.harnesskit.events(thread_id="research-thread")
+try:
+    async for event in events:
+        if event["type"] == "run.completed":
+            break
+finally:
+    await events.aclose()
+```
+
+请求体与响应体都是普通 dict，因此 Harness 新增的字段会原样透传；导出的
+`HarnessKit*` `TypedDict`（例如 `HarnessKitRunRequest`、`HarnessKitCommand`）只用于类型标注。说明：
+
+- Harness 拒绝的命令会以 HTTP `400` 加回执体返回。`submit_command()` 会把该回执
+  （`status == "rejected"`）作为结果返回而不是抛出异常；其它错误一律抛出 `ApiError`。
+- 运行时控制（`get_runtime()`、`switch_engine()`）和 `get_operational_snapshot()`
+  仅限内置 Harness App 使用，其它 App 会得到状态码为 `403` 的 `ApiError`。当所配置的
+  引擎没有提供可选的读取器时，`get_operational_snapshot()` 还会返回 `501`。
+- 线程 ID 与 run ID 会做百分号编码。空 ID 以及 `.` / `..` 会在发出请求前抛出
+  `ValueError`。
+- `request()` 和 `request_stream()` 接受相对 Harness API 根的路径（`/harnesskit`
+  前缀可省略）。绝对 URL、`.` / `..` 路径段以及格式错误的 URL 编码会抛出
+  `ValueError`，调用方传入的 `authorization` 头会被 AppKit token 替换。`path` 中自带的
+  查询串会被保留，`query` 中的同名键会覆盖它。
+
+## NotifyKit
+
+NotifyKit 让 App 向 AgentOS 通知中心提交面向用户的事件。请先调用
+`sdk.agentos.register_bundle()` 注册应用；`sdk.notifykit.publish()` 会使用当前
+AppKit token，并在鉴权失败后重试一次。
+
+```python
+from agentos_sdk import AgentOSSDK, ApiError
+
+
+async def main():
+    async with AgentOSSDK() as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.billing"})
+
+        try:
+            result = await sdk.notifykit.publish(
+                request={
+                    "eventType": "billing.invoice_ready",
+                    "title": "账单已生成",
+                    "message": "你的 10 月账单已生成。",
+                    "subjectId": "invoice-1",
+                }
+            )
+        except ApiError as error:
+            if error.status == 429:
+                print("请在", error.data["retryAfterSeconds"], "秒后重试")
+            else:
+                raise
+        else:
+            print(result["accepted"], result["notification"]["id"])
+```
+
+App 只需提供内容：`eventType`（小写点分名称，例如 `task.completed`）、`title`、
+`message`，以及可选的 `subjectId`。通知级别、分类、分组和去重由平台决定，因此重复事件
+可能被合并为同一条通知，其 `count` 会递增。无效事件会抛出状态码为 `400` 的
+`ApiError`。当 App 超出每分钟的速率限制时，调用会抛出状态码为 `429` 的 `ApiError`，
+`error.data["retryAfterSeconds"]` 表示需要等待的秒数。
+
 ## 直接使用低层 Client
 
-低层 client 可用于显式 token 或自定义传输层场景：
+低层 client 可用于显式 token 或自定义传输层场景。`sdk.harnessKit` 和 `sdk.notifyKit`
+在已有的 `AgentOSSDK` 上暴露 HarnessKit 与 NotifyKit 的 client，它们的第一个参数是
+AppKit Bearer Token：
 
 ```python
 from agentos_sdk.clients import AgentKitClient, CronKitClient, ModelKitClient

@@ -13,7 +13,13 @@ from agentos_sdk.clients.appkit import AppKitClient
 from agentos_sdk.clients.authkit import AuthKitClient
 from agentos_sdk.clients.cronkit import CronKitClient
 from agentos_sdk.clients.discoverykit import DiscoveryKitClient
+from agentos_sdk.clients.harnesskit import (
+    HarnessKitClient,
+    stream_harness_events,
+    validate_after_sequence,
+)
 from agentos_sdk.clients.modelkit import ModelKitClient
+from agentos_sdk.clients.notifykit import NotifyKitClient
 from agentos_sdk.clients.systemkit import SystemKitClient
 from agentos_sdk.clients.toolkit import ToolKitClient
 from agentos_sdk.clients.transferkit import TransferKitClient
@@ -27,7 +33,20 @@ from agentos_sdk.handlers import (
 from agentos_sdk.protocol import (
     AccessToken,
     AgentMessage,
+    HarnessKitCommandReceipt,
+    HarnessKitEngineId,
+    HarnessKitEngineSwitchResult,
+    HarnessKitEvent,
+    HarnessKitHealth,
+    HarnessKitOperationalSnapshot,
+    HarnessKitRunAccepted,
+    HarnessKitRunResult,
+    HarnessKitRuntimeInfo,
+    HarnessKitThreadDeleteResult,
+    HarnessKitThreadRenameResult,
+    HarnessKitThreadSnapshot,
     HistoryTurnSummary,
+    NotifyKitPublishResult,
     OpenToolDefinition,
     ToolDto,
     ToolStream,
@@ -73,6 +92,8 @@ class AgentOSSDK:
         self.authKit = AuthKitClient(self.api_client)
         self.discoveryKit = DiscoveryKitClient(self.api_client)
         self.transferKit = TransferKitClient(self.api_client)
+        self.harnessKit = HarnessKitClient(self.api_client)
+        self.notifyKit = NotifyKitClient(self.api_client)
         self.modelKit = ModelKitClient(self.api_client)
         self.toolKit = ToolKitClient(self.api_client)
         self._tokens: dict[_AppAuthKey, str] = {}
@@ -86,6 +107,8 @@ class AgentOSSDK:
         self.authkit = AuthKitModule(self)
         self.discoverykit = DiscoveryKitModule(self)
         self.transferkit = TransferKitModule(self)
+        self.harnesskit = HarnessKitModule(self)
+        self.notifykit = NotifyKitModule(self)
         self.modelkit = ModelKitModule(self)
         self.toolkit = ToolKitModule(self)
 
@@ -920,6 +943,191 @@ class TransferKitModule:
     getHistory = get_history
     deleteHistory = delete_history
     clearHistory = clear_history
+
+
+class HarnessKitModule:
+    """AppKit-authenticated Harness runtime and conversation API.
+
+    Call ``agentos.register_bundle()`` first. Every method uses the active app
+    token and, after an authentication failure, re-registers the bundle once and
+    retries. Installable process Apps must declare ``harnessKit`` to receive a
+    Harness runtime. Runtime controls (``get_runtime``, ``switch_engine``) and
+    ``get_operational_snapshot`` are reserved for the built-in Harness App; other
+    Apps get an ``ApiError`` with status 403.
+    """
+
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def health(self) -> HarnessKitHealth:
+        """Check whether the Harness runtime is reachable."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.health(token)
+        )
+
+    async def get_runtime(self) -> HarnessKitRuntimeInfo:
+        """Read the active Harness runtime engine."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.get_runtime(token)
+        )
+
+    async def switch_engine(self, *, engine: HarnessKitEngineId) -> HarnessKitEngineSwitchResult:
+        """Request a switch of the active Harness runtime engine."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.switch_engine(token, engine)
+        )
+
+    async def list_threads(self) -> list[HarnessKitThreadSnapshot]:
+        """List saved conversation threads."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.list_threads(token)
+        )
+
+    async def get_thread(self, *, thread_id: str) -> HarnessKitThreadSnapshot:
+        """Read one thread snapshot."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.get_thread(token, thread_id)
+        )
+
+    async def rename_thread(
+        self, *, thread_id: str, title: str
+    ) -> HarnessKitThreadRenameResult:
+        """Set a thread title."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.rename_thread(token, thread_id, title)
+        )
+
+    async def delete_thread(self, *, thread_id: str) -> HarnessKitThreadDeleteResult:
+        """Delete an idle thread."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.delete_thread(token, thread_id)
+        )
+
+    async def start_run(
+        self, *, thread_id: str, request: Mapping[str, Any]
+    ) -> HarnessKitRunAccepted:
+        """Start a run on a thread and return its ``runId``."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.start_run(token, thread_id, request)
+        )
+
+    async def submit_command(
+        self, *, thread_id: str, command: Mapping[str, Any]
+    ) -> HarnessKitCommandReceipt:
+        """Submit a work or control command and return its receipt.
+
+        A rejected command (HTTP 400 with a receipt body) is returned as a
+        receipt whose ``status`` is ``rejected``; other failures raise ``ApiError``.
+        """
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.submit_command(token, thread_id, command)
+        )
+
+    def events(
+        self,
+        *,
+        thread_id: str,
+        after_sequence: int = 0,
+        run_id: str | None = None,
+    ) -> AsyncGenerator[HarnessKitEvent, None]:
+        """Stream typed thread events, resumable from ``after_sequence``.
+
+        ``after_sequence`` must be a non-negative integer (``ValueError``
+        otherwise). The connection opens on first iteration, re-registering the
+        bundle once after an authentication failure. Call ``aclose()`` on the
+        returned generator to stop early and release the connection::
+
+            async for event in sdk.harnesskit.events(thread_id="t", run_id=run_id):
+                print(event["sequence"], event["type"])
+        """
+        validate_after_sequence(after_sequence)
+        return stream_harness_events(
+            lambda: self._sdk._with_app_auth_retry(
+                lambda token: self._sdk.harnessKit.open_events(
+                    token, thread_id, after_sequence=after_sequence, run_id=run_id
+                )
+            )
+        )
+
+    async def get_run_result(self, *, run_id: str) -> HarnessKitRunResult:
+        """Read the current or terminal result of a run."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.get_run_result(token, run_id)
+        )
+
+    async def get_operational_snapshot(self) -> HarnessKitOperationalSnapshot:
+        """Read the runtime operational snapshot (HTTP 501 when unsupported)."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.get_operational_snapshot(token)
+        )
+
+    async def request(
+        self,
+        path: str,
+        *,
+        method: str | None = None,
+        query: Mapping[str, Any] | None = None,
+        data: Any = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Any:
+        """Call another JSON Harness endpoint through ``/harnesskit/*``."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.request(
+                token, path, method=method, query=query, data=data, headers=headers
+            )
+        )
+
+    async def request_stream(
+        self,
+        path: str,
+        *,
+        method: str | None = None,
+        query: Mapping[str, Any] | None = None,
+        data: Any = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> httpx.Response:
+        """Open a raw streaming Harness endpoint. The caller must close the response."""
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.request_stream(
+                token, path, method=method, query=query, data=data, headers=headers
+            )
+        )
+
+    getRuntime = get_runtime
+    switchEngine = switch_engine
+    listThreads = list_threads
+    getThread = get_thread
+    renameThread = rename_thread
+    deleteThread = delete_thread
+    startRun = start_run
+    submitCommand = submit_command
+    getRunResult = get_run_result
+    getOperationalSnapshot = get_operational_snapshot
+    requestStream = request_stream
+
+
+class NotifyKitModule:
+    """AppKit-authenticated NotifyKit API for user-facing App notifications.
+
+    Call ``agentos.register_bundle()`` first. The call uses the active app token
+    and, after an authentication failure, re-registers the bundle once and retries.
+    """
+
+    def __init__(self, sdk: AgentOSSDK) -> None:
+        self._sdk = sdk
+
+    async def publish(self, *, request: Mapping[str, Any]) -> NotifyKitPublishResult:
+        """Submit an App event to the AgentOS notification center.
+
+        ``request`` carries ``eventType`` (lowercase dotted name), ``title``,
+        ``message`` and an optional ``subjectId``. Priority, grouping and
+        deduplication are decided by the platform. Raises ``ApiError`` with status
+        400 for an invalid event or 429 when rate limited (``error.data`` has
+        ``retryAfterSeconds``).
+        """
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.notifyKit.publish(token, request)
+        )
 
 
 async def _identity(value: Any) -> Any:

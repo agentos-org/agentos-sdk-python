@@ -50,7 +50,7 @@ class ApiClient:
         response = await self._client.request(
             method or ("GET" if data is None else "POST"),
             self.build_url(path),
-            params=_clean_query(query),
+            params=_request_params(query),
             json=data if data is not None else None,
             headers=dict(headers or {}),
         )
@@ -68,7 +68,7 @@ class ApiClient:
         request = self._client.build_request(
             method or ("GET" if data is None else "POST"),
             self.build_url(path),
-            params=_clean_query(query),
+            params=_request_params(query),
             json=data if data is not None else None,
             headers=dict(headers or {}),
             extensions={"timeout": {"read": None}},
@@ -216,3 +216,9 @@ def _clean_query(query: Mapping[str, Any] | None) -> dict[str, str]:
         for key, value in query.items()
         if value is not None and value != ""
     }
+
+
+def _request_params(query: Mapping[str, Any] | None) -> dict[str, str] | None:
+    # httpx replaces a URL's own query string with ``params`` even when ``params``
+    # is empty, so only pass it when there is something to send.
+    return _clean_query(query) or None

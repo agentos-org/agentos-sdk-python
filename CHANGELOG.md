@@ -2,6 +2,25 @@
 
 ## 1.1.0 - Unreleased
 
+- Added HarnessKit support for the authenticated `/harnesskit/*` Gateway routes:
+  `sdk.harnesskit` (with `health`, `get_runtime`, `switch_engine`,
+  `list_threads`, `get_thread`, `rename_thread`, `delete_thread`, `start_run`,
+  `submit_command`, `events`, `get_run_result`, `get_operational_snapshot`,
+  `request` and `request_stream`, plus camelCase aliases) and the explicit-token
+  `HarnessKitClient` (`sdk.harnessKit`). Calls use the app token from
+  `register_bundle` and refresh it once on `401`/`403`. `events()` is a
+  resumable SSE stream (`after_sequence`, `run_id`) that releases its connection
+  when finished or closed. Rejected commands (HTTP `400` with a receipt body) are
+  returned as receipts. Thread/run IDs and `request()` paths are validated so
+  they cannot escape the Harness API root. The `HarnessKit*` type declarations
+  were added.
+- Added NotifyKit support: `sdk.notifykit.publish(request=...)` and the
+  explicit-token `NotifyKitClient` (`sdk.notifyKit`) for
+  `POST /notifykit/notifications`, with `NotifyKitEvent`, `NotifyKitNotification`,
+  `NotifyKitPublishResult` and `NotifyKitLevel` type declarations. Invalid events
+  and rate limits (`retryAfterSeconds`) surface as `ApiError`.
+- Fixed a query string already present in a request path being dropped when no
+  `query` argument was given.
 - Added ModelKit decision inference: task `"decision"`, modality `"decisions"`
   and `sdk.modelkit.decision.create(...)` (`POST /modelkit/decision`), plus the
   `DecisionRequest`, `DecisionQuestion`, `DecisionResponse`, `DecisionAnswer` and

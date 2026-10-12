@@ -42,6 +42,34 @@ async def test_request_builds_url_filters_query_and_parses_json():
 
 
 @pytest.mark.asyncio
+async def test_requests_keep_a_query_string_already_present_in_the_path():
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"ok": True})
+
+    client = ApiClient(
+        base_url="http://example.local:8888",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+    await client.request("/demo?a=1")
+    await client.request("/demo?a=1", query={"empty": "", "none": None})
+    response = await client.request_stream("/demo?a=1")
+    await response.aclose()
+    # An explicit query replaces the path's own query string; merging is the caller's job.
+    await client.request("/demo?a=1", query={"b": "2"})
+
+    assert seen == [
+        "http://example.local:8888/demo?a=1",
+        "http://example.local:8888/demo?a=1",
+        "http://example.local:8888/demo?a=1",
+        "http://example.local:8888/demo?b=2",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_request_raises_api_error_with_status_and_data():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "invalid app token"})

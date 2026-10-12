@@ -377,6 +377,262 @@ class AppModelWriteResult(TypedDict):
     updated: NotRequired[bool]
 
 
+# Harness engine id. Known values are ``agentos``, ``codex`` and ``deepseek``;
+# hosts may advertise additional ids, so the type stays an open string.
+HarnessKitEngineId = str
+
+
+class HarnessKitHealth(TypedDict):
+    """Response of ``GET /harnesskit/healthz``."""
+
+    status: str
+
+
+class HarnessKitRuntimeInfo(TypedDict):
+    """Response of ``GET /harnesskit/v1/runtime/harness-engine``.
+
+    ``status`` is ``starting``, ``ready`` or ``switching``. Only the built-in
+    Harness App may read or change the runtime engine.
+    """
+
+    status: str
+    engine: HarnessKitEngineId
+    activeEngine: NotRequired[HarnessKitEngineId]
+    availableEngines: list[HarnessKitEngineId]
+    switching: bool
+
+
+class HarnessKitEngineSwitchResult(TypedDict):
+    """Response of ``POST /harnesskit/v1/runtime/harness-engine``.
+
+    ``status`` is ``switched``, ``unchanged`` or ``failed``; ``message`` carries
+    the failure reason when the switch failed.
+    """
+
+    status: str
+    engine: NotRequired[HarnessKitEngineId]
+    activeEngine: NotRequired[HarnessKitEngineId]
+    previousEngine: NotRequired[HarnessKitEngineId]
+    requestedEngine: NotRequired[HarnessKitEngineId]
+    message: NotRequired[str]
+
+
+class HarnessKitThreadMessage(TypedDict):
+    """One message of a thread transcript or of a run request."""
+
+    role: str
+    content: NotRequired[str]
+    contentParts: NotRequired[list[Any]]
+    toolCallId: NotRequired[str | None]
+    metadata: NotRequired[dict[str, Any]]
+
+
+class HarnessKitThreadSnapshot(TypedDict):
+    """Persisted conversation state returned by the thread endpoints."""
+
+    schemaVersion: NotRequired[int]
+    threadId: str
+    title: NotRequired[str]
+    updatedAt: str
+    activeRunId: NotRequired[str | None]
+    queuedCommandCount: NotRequired[int]
+    runCount: NotRequired[int]
+    hasPausedRun: NotRequired[bool]
+    messages: list[HarnessKitThreadMessage]
+
+
+class HarnessKitThreadRenameResult(TypedDict):
+    threadId: str
+    title: str
+
+
+class HarnessKitThreadDeleteResult(TypedDict):
+    deleted: bool
+    threadId: str
+
+
+class HarnessKitLlmConfig(TypedDict):
+    """Model configuration of a run. Only ``model`` is required.
+
+    Unset fields are not sent, so the Harness applies its own defaults.
+    Additional provider-specific keys are passed through at runtime.
+    """
+
+    model: str
+    provider: NotRequired[str | None]
+    baseUrl: NotRequired[str]
+    apiKey: NotRequired[str | None]
+    adapter: NotRequired[str | None]
+    headers: NotRequired[dict[str, str] | None]
+    providerOptions: NotRequired[dict[str, Any] | None]
+    temperature: NotRequired[float]
+    maxTokens: NotRequired[int]
+    contextWindowSize: NotRequired[int | None]
+    topP: NotRequired[float]
+    supportsToolCall: NotRequired[bool]
+    supportsReasoning: NotRequired[bool]
+
+
+class HarnessKitRunRequest(TypedDict):
+    """Request body of ``start_run``.
+
+    The minimum useful fields are ``requestId``, ``goal`` and ``llmConfig.model``.
+    Newer Harness fields (``toolPolicy``, ``limits``, ``plan``, ...) are passed
+    through at runtime even though they are not declared here.
+    """
+
+    requestId: str
+    goal: str
+    llmConfig: HarnessKitLlmConfig
+    actorId: NotRequired[str]
+    messages: NotRequired[list[HarnessKitThreadMessage]]
+    context: NotRequired[dict[str, Any]]
+
+
+class HarnessKitRunAccepted(TypedDict):
+    """Response of ``start_run`` (HTTP 202)."""
+
+    status: str
+    threadId: str
+    runId: str
+    events: NotRequired[str]
+
+
+class HarnessKitCommand(TypedDict):
+    """Command body of ``submit_command``.
+
+    Command-specific fields (``input``, ``targetRunId``, ``llmConfig``, ...) are
+    passed through at runtime, so build the dict without this annotation when
+    you need them.
+    """
+
+    type: str
+    commandId: str
+    threadId: NotRequired[str]
+
+
+class HarnessKitCommandReceipt(TypedDict):
+    """Command receipt. ``status`` is ``accepted``, ``queued``, ``rejected`` or ``duplicate``."""
+
+    commandId: str
+    status: str
+    threadId: NotRequired[str | None]
+    turnId: NotRequired[str | None]
+    runId: NotRequired[str | None]
+    reason: NotRequired[str | None]
+
+
+class HarnessKitEvent(TypedDict):
+    """Event envelope streamed by ``events``.
+
+    ``lifecycle`` is one of ``started``, ``delta``, ``completed``, ``failed`` or
+    ``info``; ``data`` is event specific.
+    """
+
+    eventId: str
+    threadId: str
+    turnId: NotRequired[str | None]
+    runId: NotRequired[str | None]
+    stepId: NotRequired[str | None]
+    callId: NotRequired[str | None]
+    sequence: int
+    timestamp: str
+    type: str
+    lifecycle: str
+    data: dict[str, Any]
+
+
+class HarnessKitRunError(TypedDict):
+    code: NotRequired[str]
+    message: NotRequired[str]
+    source: NotRequired[str]
+    retryable: NotRequired[bool]
+    details: NotRequired[dict[str, Any]]
+
+
+class HarnessKitRunUsage(TypedDict):
+    inputTokens: NotRequired[int]
+    outputTokens: NotRequired[int]
+    totalTokens: NotRequired[int]
+
+
+class HarnessKitRunResult(TypedDict):
+    """Current or terminal result of a run."""
+
+    runId: str
+    status: str
+    output: NotRequired[str | None]
+    error: NotRequired[HarnessKitRunError | None]
+    usage: NotRequired[HarnessKitRunUsage | None]
+    steps: NotRequired[list[Any]]
+    toolCalls: NotRequired[list[Any]]
+
+
+class HarnessKitOperationalSnapshot(TypedDict):
+    """Response of ``GET /harnesskit/v1/ops/snapshot``.
+
+    The route answers HTTP ``501`` when the configured engine does not expose
+    the optional operational reader.
+    """
+
+    schemaVersion: int
+    capturedAt: str
+    lifecycle: str
+    threadCount: int
+    activeRunCount: int
+    pausedRunCount: int
+    waitingForAdmissionCount: int
+    waitingForApprovalCount: int
+    waitingForHumanInputCount: int
+    pendingCommandCount: int
+    unresolvedToolReceiptCount: int
+    unresolvedModelReceiptCount: int
+    threads: list[Any]
+
+
+NotifyKitLevel = Literal["info", "success", "warning", "error"]
+
+
+class NotifyKitEvent(TypedDict):
+    """The only fields an App may provide to NotifyKit.
+
+    ``eventType`` is a lowercase dotted name such as ``task.completed``. The
+    platform owns priority, grouping, deduplication and presentation.
+    """
+
+    eventType: str
+    title: str
+    message: str
+    subjectId: NotRequired[str]
+
+
+class NotifyKitNotification(TypedDict):
+    """Platform-owned notification record created from an App event."""
+
+    id: str
+    source: str
+    sourceType: str
+    eventType: str
+    category: str
+    title: str
+    message: str
+    level: NotifyKitLevel
+    createdAt: str
+    updatedAt: str
+    count: int
+    subjectId: NotRequired[str]
+
+
+class NotifyKitPublishResult(TypedDict):
+    """Response of ``POST /notifykit/notifications``.
+
+    ``notification.count`` is the aggregate number of collapsed repeats.
+    """
+
+    accepted: bool
+    notification: NotifyKitNotification
+
+
 class OpenToolDefinition:
     def __init__(self, raw: JsonMap) -> None:
         self.raw = raw

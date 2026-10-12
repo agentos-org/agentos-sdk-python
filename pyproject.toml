@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [
   { name = "LiteVar" },
 ]
-keywords = ["agentos", "sdk", "async", "agentkit", "modelkit", "toolkit"]
+keywords = ["agentos", "sdk", "async", "agentkit", "modelkit", "toolkit", "harnesskit", "notifykit"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",

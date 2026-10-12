@@ -61,7 +61,7 @@ Use `async with AgentOSSDK(...)` or call `await sdk.aclose()` when done.
 
 ## Token Handling
 
-`sdk.agentos.register_bundle(...)` stores the active app token. Protected facade methods in `sdk.agentkit`, `sdk.cronkit`, `sdk.authkit`, `sdk.discoverykit`, and `sdk.transferkit` use that token automatically.
+`sdk.agentos.register_bundle(...)` stores the active app token. Protected facade methods in `sdk.agentkit`, `sdk.cronkit`, `sdk.authkit`, `sdk.discoverykit`, `sdk.transferkit`, `sdk.harnesskit`, and `sdk.notifykit` use that token automatically.
 
 If a protected call fails with HTTP `401`, HTTP `403`, or recognizable invalid-token text, the SDK re-runs registration for the same bundle once and retries the call. The cached bundle is a defensive copy and retains its `opentoolServers` declarations during refresh.
 
@@ -482,9 +482,145 @@ optional `server` identity uses `namespace`, `name`, and `version`;
 `materializedArtifactDigest` identifies installed content when available, and
 `contentState` reports whether it is current.
 
+## HarnessKit
+
+HarnessKit forwards requests through the Gateway to the Harness runtime selected
+for the currently registered AppKit bundle. Register the app with
+`sdk.agentos.register_bundle()` first. An installable process App must declare
+`harnessKit` to receive a Harness runtime; the built-in Harness App uses the
+host's default runtime. All `sdk.harnesskit` methods use the active AppKit token
+and retry once after an authentication failure.
+
+| Method | Parameters | Description |
+| --- | --- | --- |
+| `health()` | none | Checks Harness runtime health through the authenticated Gateway route. |
+| `get_runtime()` / `switch_engine(engine=...)` | `engine` | Reads the runtime engine or requests an engine switch. |
+| `list_threads()` / `get_thread(thread_id=...)` | `thread_id` | Lists durable threads or reads one thread snapshot. |
+| `rename_thread(thread_id=..., title=...)` / `delete_thread(thread_id=...)` | `thread_id`, `title` | Updates a thread title or deletes an idle thread. |
+| `start_run(thread_id=..., request=...)` | `thread_id`, run request | Starts a Harness run and returns its `runId`. |
+| `submit_command(thread_id=..., command=...)` | `thread_id`, command | Submits work or control commands; rejected commands return their receipt. |
+| `events(thread_id=..., after_sequence=0, run_id=None)` | `thread_id`, `after_sequence`, `run_id` | Opens a resumable SSE stream of typed events. |
+| `get_run_result(run_id=...)` | `run_id` | Reads the current or terminal run result. |
+| `get_operational_snapshot()` | none | Reads an operational snapshot when the runtime supports it. |
+| `request(path, ...)` | Harness-relative path, `method`, `query`, `data`, `headers` | Calls other JSON Harness endpoints through `/harnesskit/*`. |
+| `request_stream(path, ...)` | same as `request` | Opens a raw streaming response for other Harness endpoints. |
+
+```python
+import uuid
+
+from agentos_sdk import AgentOSSDK
+
+
+async def main():
+    async with AgentOSSDK() as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.harness-app"})
+
+        runtime = await sdk.harnesskit.get_runtime()
+        print("Harness engine:", runtime.get("activeEngine", runtime["engine"]))
+
+        accepted = await sdk.harnesskit.start_run(
+            thread_id="research-thread",
+            request={
+                "requestId": str(uuid.uuid4()),
+                "goal": "Summarize the latest project status",
+                "llmConfig": {
+                    "provider": "openai-compatible",
+                    "baseUrl": "http://127.0.0.1:1234/v1",
+                    "model": "local-model",
+                },
+            },
+        )
+
+        async for event in sdk.harnesskit.events(
+            thread_id="research-thread",
+            run_id=accepted["runId"],
+            after_sequence=0,
+        ):
+            print(event["type"], event["data"])
+```
+
+`events()` returns an async generator and opens the connection on first
+iteration. Pass the `sequence` of the last event you processed as
+`after_sequence` to resume a stream. Frames that are not JSON objects raise
+`ValueError`. To stop early, call `aclose()` on the generator so the connection
+is released:
+
+```python
+events = sdk.harnesskit.events(thread_id="research-thread")
+try:
+    async for event in events:
+        if event["type"] == "run.completed":
+            break
+finally:
+    await events.aclose()
+```
+
+Request and response bodies are plain dicts, so newer Harness fields pass
+through untouched; the exported `HarnessKit*` `TypedDict`s (for example
+`HarnessKitRunRequest` and `HarnessKitCommand`) are only annotations. Notes:
+
+- A command the Harness rejects comes back as HTTP `400` with a receipt body.
+  `submit_command()` returns that receipt (`status == "rejected"`) instead of
+  raising; every other error raises `ApiError`.
+- Runtime controls (`get_runtime()`, `switch_engine()`) and
+  `get_operational_snapshot()` are reserved for the built-in Harness App; other
+  Apps get an `ApiError` with status `403`. `get_operational_snapshot()` also
+  answers `501` when the configured engine does not expose the optional reader.
+- Thread and run IDs are percent-encoded. Empty IDs and `.` / `..` raise
+  `ValueError` before any request is sent.
+- `request()` and `request_stream()` accept paths relative to the Harness API
+  root (the `/harnesskit` prefix is optional). Absolute URLs, `.` / `..` path
+  segments, and malformed URL encoding raise `ValueError`, and any
+  caller-supplied `authorization` header is replaced by the AppKit token. A query
+  string in `path` is kept; keys in `query` override the same keys there.
+
+## NotifyKit
+
+NotifyKit lets an App submit user-facing events to the AgentOS notification
+center. Register the app with `sdk.agentos.register_bundle()` first;
+`sdk.notifykit.publish()` uses the active AppKit token and retries once after an
+authentication failure.
+
+```python
+from agentos_sdk import AgentOSSDK, ApiError
+
+
+async def main():
+    async with AgentOSSDK() as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.billing"})
+
+        try:
+            result = await sdk.notifykit.publish(
+                request={
+                    "eventType": "billing.invoice_ready",
+                    "title": "Invoice ready",
+                    "message": "Your October invoice is ready.",
+                    "subjectId": "invoice-1",
+                }
+            )
+        except ApiError as error:
+            if error.status == 429:
+                print("Retry in", error.data["retryAfterSeconds"], "seconds")
+            else:
+                raise
+        else:
+            print(result["accepted"], result["notification"]["id"])
+```
+
+An App only provides content: `eventType` (a lowercase dotted name such as
+`task.completed`), `title`, `message`, and an optional `subjectId`. The platform
+decides the level, category, grouping, and deduplication, so repeated events can
+collapse into one notification whose `count` grows. Invalid events raise
+`ApiError` with status `400`. When the App exceeds the per-minute rate limit the
+call raises `ApiError` with status `429`; `error.data["retryAfterSeconds"]` says
+how long to wait.
+
 ## Direct Clients
 
-The low-level clients are available for explicit-token or custom transport usage:
+The low-level clients are available for explicit-token or custom transport usage.
+`sdk.harnessKit` and `sdk.notifyKit` expose the HarnessKit and NotifyKit clients
+on an existing `AgentOSSDK`; they take the AppKit bearer token as the first
+argument:
 
 ```python
 from agentos_sdk.clients import AgentKitClient, CronKitClient, ModelKitClient
