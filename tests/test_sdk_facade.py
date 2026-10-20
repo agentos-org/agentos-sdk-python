@@ -545,10 +545,7 @@ async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_o
             state["attempts"].append(request.headers["authorization"])
             if request.headers["authorization"] == "Bearer token-v1":
                 return httpx.Response(401, json={"error": "unauthorized"})
-            return httpx.Response(
-                200,
-                json={"success": True, "id": "router", "qualifiedId": "router@com.demo.app"},
-            )
+            return httpx.Response(200, json={"success": True, "id": "6f78dcce6717"})
         if request.url.path.startswith("/modelkit/app-models/"):
             assert request.headers["authorization"] == "Bearer token-v2"
             return httpx.Response(200, json={"success": True})
@@ -559,15 +556,15 @@ async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_o
     ) as sdk:
         await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
         registered = await sdk.modelkit.register_app_model(
-            request={"id": "router", "name": "router"}
+            request={"name": "router"}
         )
         updated = await sdk.modelkit.update_app_model(
-            model_id="router", request={"name": "r2"}
+            model_id="6f78dcce6717", request={"name": "r2"}
         )
-        toggled = await sdk.modelkit.toggle_app_model(model_id="router")
-        removed = await sdk.modelkit.unregister_app_model(model_id="router")
+        toggled = await sdk.modelkit.toggle_app_model(model_id="6f78dcce6717")
+        removed = await sdk.modelkit.unregister_app_model(model_id="6f78dcce6717")
 
-    assert registered == {"success": True, "id": "router", "qualifiedId": "router@com.demo.app"}
+    assert registered == {"success": True, "id": "6f78dcce6717"}
     assert updated == toggled == removed == {"success": True}
     assert state["register_count"] == 2
     assert state["attempts"] == ["Bearer token-v1", "Bearer token-v2"]
@@ -585,7 +582,7 @@ async def test_modelkit_app_model_writes_require_register_bundle_first():
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
     ) as sdk:
         with pytest.raises(RuntimeError, match="Bearer token is not set"):
-            await sdk.modelkit.toggle_app_model(model_id="router")
+            await sdk.modelkit.toggle_app_model(model_id="6f78dcce6717")
 
     assert seen == []
 

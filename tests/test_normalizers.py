@@ -201,20 +201,12 @@ def test_model_info_reports_app_name_only_when_non_blank():
         assert "appName" not in model
 
 
-def test_app_model_normalization_keeps_gateway_qualified_id():
+def test_app_model_normalization_keeps_gateway_generated_id():
     model = normalize_app_model(
-        {
-            "id": "router",
-            "qualifiedId": "router@com.demo.app",
-            "name": "router",
-            "appBundleId": "com.demo.app",
-        }
+        {"id": "6f78dcce6717", "name": "router", "appBundleId": "com.demo.app"}
     )
-    blank = normalize_app_model({"id": "router", "qualifiedId": "", "name": "router"})
 
-    assert model["id"] == "router"
-    assert model["qualifiedId"] == "router@com.demo.app"
-    assert blank["qualifiedId"] == "router"
+    assert model["id"] == "6f78dcce6717"
 
 
 def test_app_model_normalization_applies_defaults_and_drops_unknown_values():
@@ -231,7 +223,7 @@ def test_app_model_normalization_applies_defaults_and_drops_unknown_values():
     )
 
     assert model["task"] == "chat"
-    assert model["qualifiedId"] == "a1"
+    assert model["id"] == "a1"
     assert model["input"] == ["text"]
     assert model["output"] == ["text"]
     assert model["capabilities"] == {"stream": True, "tool_call": True, "reasoning": False}

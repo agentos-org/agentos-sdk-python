@@ -312,50 +312,55 @@ Apps can register their own models into the gateway. Registered models show up
 in `list_models()` / `list_models_by_task()` with `source: "app"`,
 `isAppModel: True`, the owning `appBundleId` and its `appName`.
 
-The `id` you register is your own local id (1-64 characters from
-`[A-Za-z0-9._-]`); it only has to be unique within your app. The gateway exposes
-the model as `<id>@<bundleId>` (`qualifiedId`), and that full ID is what appears
-as the model `id` in `list_models()`. Use it as the `model` of requests to reach
-exactly your model, even when another app registered the same local id.
+You do not choose the model id: the gateway generates a 12-character hashid from
+your bundle ID and the model `name` and returns it when you register. That same
+id is the model `id` in `list_models()` and `list_app_models()`. Store it: it
+maintains the model (`update_app_model` / `toggle_app_model` /
+`unregister_app_model`) and is the `model` of requests that must reach exactly
+your model. A `name` is unique within your app; different apps may use the same
+`name` and get different ids.
 
 ```python
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
 
-    # Register (or replace) a model. Only "id" and "name" are required.
+    # Register (or replace) a model. Only "name" is required.
     result = await sdk.modelkit.register_app_model(
         request={
-            "id": "my-router",
             "name": "my-router",
             "task": "decision",
             "baseUrl": "http://127.0.0.1:9000",
             "apiKey": "upstream-secret",  # stored by the server, never returned
         }
     )
-    print(result.get("qualifiedId"))  # "my-router@com.example.app": use it as `model` in requests
+    model_id = result["id"]  # e.g. "6f78dcce6717": maintain the model with it, or use it as `model` in requests
     print(result.get("updated"))  # True when an existing model of this app was replaced
 
     # Partial update: unset fields stay unchanged.
     await sdk.modelkit.update_app_model(
-        model_id="my-router", request={"description": "Routes support tickets"}
+        model_id=model_id, request={"description": "Routes support tickets"}
     )
 
     # Enable/disable without deleting.
-    await sdk.modelkit.toggle_app_model(model_id="my-router")
+    await sdk.modelkit.toggle_app_model(model_id=model_id)
 
     # List every app-registered model (public, no token needed).
     for model in await sdk.modelkit.list_app_models():
-        print(model["qualifiedId"], model["isDisabled"])
+        print(model["id"], model["isDisabled"])
 
-    await sdk.modelkit.unregister_app_model(model_id="my-router")
+    await sdk.modelkit.unregister_app_model(model_id=model_id)
 ```
 
 Write calls attach the app token automatically and refresh it once on `401`.
 They raise `ApiError` carrying the server status: `401` invalid token, `403`
-`appBundleId` mismatch, `404` unknown id (`model_id` is your own local id,
-looked up only among your app's models), `409` the `name` is already used by
-another model of your app, `400` invalid body, unknown `task`, or an `id` /
+`appBundleId` mismatch, `404` unknown id (`model_id` is looked up only among your
+app's models), `409` the id derived from `name` is still held by a renamed model
+of your app (or `update_app_model` renames a model to a `name` another model of
+your app already uses), `400` invalid body, missing `name`, unknown `task`, or a
 bundle ID outside the allowed characters or length.
+
+Registering a `name` you already registered replaces that model and returns the
+same id; renaming a model with `update_app_model` keeps its id.
 
 Decision models are normalized by the server: input `text` (+ optional
 `image`), output `decisions`, and `stream` / `tool_call` / `reasoning` all

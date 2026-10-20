@@ -167,11 +167,8 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
 
 def normalize_app_model(item: Mapping[str, Any]) -> dict[str, Any]:
     raw_caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
-    model_id = str(item.get("id", ""))
     result: dict[str, Any] = {
-        "id": model_id,
-        # 旧网关不返回 qualifiedId，此时它按裸 id 路由，所以回退为 id。
-        "qualifiedId": str(item.get("qualifiedId") or model_id),
+        "id": str(item.get("id", "")),
         "name": str(item.get("name", "")),
         "alias": str(item.get("alias", "")),
         "description": str(item.get("description") or ""),

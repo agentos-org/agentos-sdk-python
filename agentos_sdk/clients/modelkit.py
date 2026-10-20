@@ -167,16 +167,17 @@ class ModelKitClient:
     ) -> dict[str, Any]:
         """Register (or replace) an app model (``POST /modelkit/app-models``).
 
-        The model ``id`` only has to be unique within the calling app; the
-        result carries ``qualifiedId`` (``<id>@<bundleId>``), the ID to use as
-        ``model`` in requests. Re-registering an id of the same app replaces it
-        (``updated`` is true).
+        The gateway generates the model id from the app's bundle ID and the
+        model ``name`` and returns it as ``id``; store it to maintain the model
+        and as the ``model`` of requests. Registering a ``name`` the app already
+        registered replaces that model and returns the same id (``updated`` is
+        true).
 
         Raises ``ApiError`` with status 401 (missing/invalid token), 403
-        (``appBundleId`` mismatch), 409 (the ``name`` is already used by another
-        model of the same app) or 400 (invalid body, unknown ``task``, or an
-        ``id`` / bundle ID outside ``[A-Za-z0-9._-]`` or over the length limit:
-        64 / 128).
+        (``appBundleId`` mismatch), 409 (the id derived from ``name`` is still
+        held by a renamed model of the same app) or 400 (invalid body, missing
+        ``name``, unknown ``task``, or a bundle ID outside ``[A-Za-z0-9._-]`` or
+        over 128 characters).
         """
         return await self.api_client.request(
             "/modelkit/app-models",
@@ -190,8 +191,10 @@ class ModelKitClient:
     ) -> dict[str, Any]:
         """Partially update an owned app model (``PUT /modelkit/app-models/<id>``).
 
-        ``model_id`` is the app's own ``id`` (not the qualified ID), looked up
-        only among the calling app's models; an unknown id is a 404.
+        ``model_id`` is the id returned by ``register_app_model``, looked up only
+        among the calling app's models; an unknown id is a 404. Renaming the
+        model keeps its id; a ``name`` already used by another model of the app
+        is a 409.
         """
         return await self.api_client.request(
             _app_model_path(model_id),

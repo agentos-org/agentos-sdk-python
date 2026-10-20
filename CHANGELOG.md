@@ -40,15 +40,18 @@
   the gateway's rules when the gateway predates `source` or reports an unknown
   value. `appName` is only present when the gateway reports a non-blank one.
   The `ModelSource` type declaration was added.
-- App models are addressed as `<id>@<bundleId>`. `AppModel["qualifiedId"]` and
-  `AppModelWriteResult["qualifiedId"]` carry the full ID to use as the `model`
-  of requests; it matches the model `id` in `list_models()`. `qualifiedId` falls
-  back to `id` against gateways that predate namespaced IDs. The registered `id`
-  stays the app's own local id (1-64 characters from `[A-Za-z0-9._-]`) and is
-  what `update_app_model` / `unregister_app_model` / `toggle_app_model` take.
-- Registering an `id` that another app already uses no longer fails with `409`;
-  ids only need to be unique within the app. `409` now means the `name` is
-  already used by another model of the same app.
+- The gateway generates app model IDs. `AppModelRegistration` takes no `id`; the
+  gateway derives a 12-character hashid from the app's bundle ID and the model
+  `name` and returns it as `AppModelWriteResult["id"]`. Store it: it is the
+  `model_id` of `update_app_model` / `unregister_app_model` /
+  `toggle_app_model` (looked up only among the calling app's models, otherwise
+  `404`) and the `model` of requests. `AppModel["id"]` and the model `id` in
+  `list_models()` report the same value. A model's `name` is unique within its
+  app: registering an existing `name` replaces that model and keeps its id
+  (`updated` is true), and renaming through `update_app_model` keeps the id.
+  `409` means the id derived from `name` is still held by a renamed model of the
+  same app, or `update_app_model` renames a model to a `name` another model of
+  the app already uses.
 - Fixed models with `decisions` output being reported as `text` output.
 
 ## 1.0.0 - 2026-09-01
