@@ -167,10 +167,16 @@ class ModelKitClient:
     ) -> dict[str, Any]:
         """Register (or replace) an app model (``POST /modelkit/app-models``).
 
-        Re-registering an id owned by the same app replaces it (``updated`` is
-        true). Raises ``ApiError`` with status 401 (missing/invalid token), 403
-        (``appBundleId`` mismatch), 409 (id owned by another app) or 400
-        (invalid body, unknown ``task``).
+        The model ``id`` only has to be unique within the calling app; the
+        result carries ``qualifiedId`` (``<id>@<bundleId>``), the ID to use as
+        ``model`` in requests. Re-registering an id of the same app replaces it
+        (``updated`` is true).
+
+        Raises ``ApiError`` with status 401 (missing/invalid token), 403
+        (``appBundleId`` mismatch), 409 (the ``name`` is already used by another
+        model of the same app) or 400 (invalid body, unknown ``task``, or an
+        ``id`` / bundle ID outside ``[A-Za-z0-9._-]`` or over the length limit:
+        64 / 128).
         """
         return await self.api_client.request(
             "/modelkit/app-models",
@@ -182,7 +188,11 @@ class ModelKitClient:
     async def update_app_model(
         self, bearer_token: str, model_id: str, request: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """Partially update an owned app model (``PUT /modelkit/app-models/<id>``)."""
+        """Partially update an owned app model (``PUT /modelkit/app-models/<id>``).
+
+        ``model_id`` is the app's own ``id`` (not the qualified ID), looked up
+        only among the calling app's models; an unknown id is a 404.
+        """
         return await self.api_client.request(
             _app_model_path(model_id),
             method="PUT",

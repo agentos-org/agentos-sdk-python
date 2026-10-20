@@ -545,7 +545,10 @@ async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_o
             state["attempts"].append(request.headers["authorization"])
             if request.headers["authorization"] == "Bearer token-v1":
                 return httpx.Response(401, json={"error": "unauthorized"})
-            return httpx.Response(200, json={"success": True, "id": "router"})
+            return httpx.Response(
+                200,
+                json={"success": True, "id": "router", "qualifiedId": "router@com.demo.app"},
+            )
         if request.url.path.startswith("/modelkit/app-models/"):
             assert request.headers["authorization"] == "Bearer token-v2"
             return httpx.Response(200, json={"success": True})
@@ -564,7 +567,7 @@ async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_o
         toggled = await sdk.modelkit.toggle_app_model(model_id="router")
         removed = await sdk.modelkit.unregister_app_model(model_id="router")
 
-    assert registered == {"success": True, "id": "router"}
+    assert registered == {"success": True, "id": "router", "qualifiedId": "router@com.demo.app"}
     assert updated == toggled == removed == {"success": True}
     assert state["register_count"] == 2
     assert state["attempts"] == ["Bearer token-v1", "Bearer token-v2"]

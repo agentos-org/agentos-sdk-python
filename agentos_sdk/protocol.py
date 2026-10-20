@@ -304,9 +304,18 @@ class AppModel(TypedDict):
     """A model registered by a third-party app (``GET /modelkit/app-models``).
 
     The API key is never returned; ``hasApiKey`` only tells whether one is stored.
+
+    ``id`` is the app's own identifier for the model (the ``localId`` it
+    registered); different apps may use the same ``id``. ``qualifiedId`` is the
+    full model ID, ``<id>@<appBundleId>``, identical to the model's ``id`` in
+    ``list_models()``: pass it as the ``model`` of requests to route to exactly
+    this model. It falls back to ``id`` against gateways that predate
+    namespaced model IDs. Use ``id`` only for ``update_app_model`` /
+    ``unregister_app_model`` / ``toggle_app_model`` on the calling app's models.
     """
 
     id: str
+    qualifiedId: str
     name: str
     alias: str
     description: str
@@ -328,6 +337,11 @@ class AppModelRegistration(TypedDict):
 
     Only ``id`` and ``name`` are required; unset fields are omitted so the
     server applies its own defaults.
+
+    ``id`` is the model's identifier within this app (its ``localId``): 1-64
+    characters from ``[A-Za-z0-9._-]``. It only has to be unique within the app;
+    the gateway exposes the model as ``<id>@<bundleId>`` (see
+    ``AppModelWriteResult.qualifiedId``).
     """
 
     id: str
@@ -373,7 +387,12 @@ class AppModelWriteResult(TypedDict):
     """Result of an app-model write call (register / update / unregister / toggle)."""
 
     success: bool
+    # The app's own model id (``localId``); returned by register only.
     id: NotRequired[str]
+    # The full model ID (``<id>@<bundleId>``) to use as the ``model`` of
+    # requests; returned by register only. Absent on gateways that predate
+    # namespaced model IDs; use ``id`` then.
+    qualifiedId: NotRequired[str]
     updated: NotRequired[bool]
 
 

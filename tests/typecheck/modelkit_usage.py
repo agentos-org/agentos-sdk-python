@@ -73,11 +73,13 @@ async def check_modelkit_usage(sdk: AgentOSSDK) -> None:
         AppModelWriteResult, await sdk.modelkit.register_app_model(request=registration)
     )
     registered.get("updated")
+    registered.get("qualifiedId")
     await sdk.modelkit.update_app_model(model_id="router", request=update)
     await sdk.modelkit.toggle_app_model(model_id="router")
     await sdk.modelkit.unregister_app_model(model_id="router")
 
     app_models = cast(list[AppModel], await sdk.modelkit.list_app_models())
+    app_models[0]["qualifiedId"]
     app_models[0]["appBundleId"]
     app_models[0]["hasApiKey"]
 

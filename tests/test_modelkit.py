@@ -206,6 +206,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
             json=[
                 {
                     "id": "app-model-1",
+                    "qualifiedId": "app-model-1@com.demo.app",
                     "name": "router",
                     "alias": "router",
                     "description": "routes requests",
@@ -233,6 +234,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
     assert "authorization" not in seen[0].headers
     assert models[0] == {
         "id": "app-model-1",
+        "qualifiedId": "app-model-1@com.demo.app",
         "name": "router",
         "alias": "router",
         "description": "routes requests",
@@ -248,6 +250,8 @@ async def test_list_app_models_is_public_and_normalizes_fields():
         "appBundleId": "com.demo.app",
         "appName": "Demo",
     }
+    # 旧网关不返回 qualifiedId：回退为裸 id（它就是按裸 id 路由的）。
+    assert models[1]["qualifiedId"] == "app-model-2"
     assert models[1]["hasApiKey"] is False
     assert models[1]["isDisabled"] is False
     assert models[1]["input"] == ["text"]
@@ -262,7 +266,10 @@ async def test_app_model_write_calls_send_bearer_token_and_encoded_paths():
     async def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.method == "POST" and request.url.path == "/modelkit/app-models":
-            return httpx.Response(200, json={"success": True, "id": "router"})
+            return httpx.Response(
+                200,
+                json={"success": True, "id": "router", "qualifiedId": "router@com.demo.app"},
+            )
         return httpx.Response(200, json={"success": True})
 
     modelkit = _modelkit(handler)
@@ -285,7 +292,7 @@ async def test_app_model_write_calls_send_bearer_token_and_encoded_paths():
     await modelkit.toggle_app_model("token-1", "m1")
     await modelkit.unregister_app_model("token-1", "m1")
 
-    assert registered == {"success": True, "id": "router"}
+    assert registered == {"success": True, "id": "router", "qualifiedId": "router@com.demo.app"}
     assert updated == {"success": True}
     assert [(r.method, r.url.raw_path.decode()) for r in seen] == [
         ("POST", "/modelkit/app-models"),
@@ -312,15 +319,28 @@ async def test_app_model_write_calls_send_bearer_token_and_encoded_paths():
 
 
 @pytest.mark.asyncio
-async def test_register_app_model_keeps_conflict_status():
+async def test_register_app_model_keeps_name_conflict_status():
+    message = {"error": "name already used by another model of this app"}
+
     async def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(409, json={"error": "owned by another app"})
+        return httpx.Response(409, json=message)
 
     with pytest.raises(ApiError) as error:
         await _modelkit(handler).register_app_model("token-1", {"id": "x", "name": "x"})
 
     assert error.value.status == 409
-    assert error.value.data == {"error": "owned by another app"}
+    assert error.value.data == message
+
+
+@pytest.mark.asyncio
+async def test_register_app_model_keeps_invalid_id_status():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "id must match [A-Za-z0-9._-]{1,64}"})
+
+    with pytest.raises(ApiError) as error:
+        await _modelkit(handler).register_app_model("token-1", {"id": "bad@id", "name": "x"})
+
+    assert error.value.status == 400
 
 
 def test_app_model_methods_have_camel_case_aliases():

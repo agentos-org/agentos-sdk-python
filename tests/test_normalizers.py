@@ -147,6 +147,22 @@ def test_model_info_reports_app_model_ownership_only_when_present():
     assert owned["appBundleId"] == "com.demo.app"
 
 
+def test_app_model_normalization_keeps_gateway_qualified_id():
+    model = normalize_app_model(
+        {
+            "id": "router",
+            "qualifiedId": "router@com.demo.app",
+            "name": "router",
+            "appBundleId": "com.demo.app",
+        }
+    )
+    blank = normalize_app_model({"id": "router", "qualifiedId": "", "name": "router"})
+
+    assert model["id"] == "router"
+    assert model["qualifiedId"] == "router@com.demo.app"
+    assert blank["qualifiedId"] == "router"
+
+
 def test_app_model_normalization_applies_defaults_and_drops_unknown_values():
     model = normalize_app_model(
         {
@@ -161,6 +177,7 @@ def test_app_model_normalization_applies_defaults_and_drops_unknown_values():
     )
 
     assert model["task"] == "chat"
+    assert model["qualifiedId"] == "a1"
     assert model["input"] == ["text"]
     assert model["output"] == ["text"]
     assert model["capabilities"] == {"stream": True, "tool_call": True, "reasoning": False}

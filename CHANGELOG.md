@@ -32,6 +32,15 @@
   the same methods with an explicit `bearer_token` argument.
 - Model info now reports `isAppModel` and `appBundleId` for models registered
   by apps, and `AppModel*` type declarations were added.
+- App models are addressed as `<id>@<bundleId>`. `AppModel["qualifiedId"]` and
+  `AppModelWriteResult["qualifiedId"]` carry the full ID to use as the `model`
+  of requests; it matches the model `id` in `list_models()`. `qualifiedId` falls
+  back to `id` against gateways that predate namespaced IDs. The registered `id`
+  stays the app's own local id (1-64 characters from `[A-Za-z0-9._-]`) and is
+  what `update_app_model` / `unregister_app_model` / `toggle_app_model` take.
+- Registering an `id` that another app already uses no longer fails with `409`;
+  ids only need to be unique within the app. `409` now means the `name` is
+  already used by another model of the same app.
 - Fixed models with `decisions` output being reported as `text` output.
 
 ## 1.0.0 - 2026-09-01
