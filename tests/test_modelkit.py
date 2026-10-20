@@ -128,6 +128,93 @@ async def test_list_models_keeps_decision_task_and_app_model_flags():
 
 
 @pytest.mark.asyncio
+async def test_list_models_reports_source_and_app_name_from_the_gateway():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "a1", "name": "local-chat", "task": "chat", "source": "local"},
+                {
+                    "id": "b2",
+                    "name": "platform-chat",
+                    "task": "chat",
+                    "isRemote": True,
+                    "source": "platform",
+                },
+                {
+                    "id": "c3",
+                    "name": "custom-chat",
+                    "task": "chat",
+                    "isRemote": True,
+                    "isCustom": True,
+                    "source": "custom",
+                },
+                {
+                    "id": "chat-1@com.demo.app",
+                    "name": "app-chat",
+                    "task": "chat",
+                    "isRemote": True,
+                    "source": "app",
+                    "isAppModel": True,
+                    "appBundleId": "com.demo.app",
+                    "appName": "Demo App",
+                },
+            ],
+        )
+
+    models = await _modelkit(handler).list_models()
+
+    assert [m["source"] for m in models] == ["local", "platform", "custom", "app"]
+    assert models[3]["appBundleId"] == "com.demo.app"
+    assert models[3]["appName"] == "Demo App"
+    for model in models[:3]:
+        assert "appName" not in model
+
+
+@pytest.mark.asyncio
+async def test_list_models_derives_source_when_the_gateway_does_not_send_it():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "a1", "name": "local", "task": "chat"},
+                {"id": "b2", "name": "platform", "task": "chat", "isRemote": True},
+                {
+                    "id": "c3",
+                    "name": "custom",
+                    "task": "chat",
+                    "isRemote": True,
+                    "isCustom": True,
+                },
+                {
+                    "id": "d4",
+                    "name": "app",
+                    "task": "chat",
+                    "isRemote": True,
+                    "isAppModel": True,
+                    "appBundleId": "com.demo.app",
+                },
+                # 未知或空的 source 同样回退为推导。
+                {"id": "e5", "name": "unknown", "task": "chat", "isRemote": True, "source": "system"},
+                {"id": "f6", "name": "empty", "task": "chat", "source": ""},
+            ],
+        )
+
+    models = await _modelkit(handler).list_models()
+
+    assert [m["source"] for m in models] == [
+        "local",
+        "platform",
+        "custom",
+        "app",
+        "platform",
+        "local",
+    ]
+    # 网关没有给出 appName 时不臆造，调用方可回退到 appBundleId。
+    assert "appName" not in models[3]
+
+
+@pytest.mark.asyncio
 async def test_decision_create_posts_typed_questions_and_returns_answers():
     seen = []
 

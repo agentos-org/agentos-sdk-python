@@ -96,6 +96,7 @@ def normalize_agent_event_name(event_type: str) -> str:
 
 MODEL_TASKS = {"chat", "embedding", "asr", "tts", "decision"}
 MODALITIES = {"text", "image", "audio", "video", "decisions"}
+MODEL_SOURCES = {"local", "platform", "custom", "app"}
 
 
 def _model_task(value: Any) -> str:
@@ -103,9 +104,33 @@ def _model_task(value: Any) -> str:
     return task if task in MODEL_TASKS else "chat"
 
 
+def _model_source(
+    value: Any, *, is_remote: bool, is_custom: bool, is_app_model: bool
+) -> str:
+    """Return the model's mutually exclusive origin.
+
+    The gateway's ``source`` wins. When it is missing or unknown (older
+    gateways), derive it from the legacy flags with the gateway's rules: an app
+    model is always ``app``; otherwise a non-remote model is ``local``, a remote
+    custom model is ``custom`` and any other remote model is ``platform``.
+    """
+    if value is not None:
+        parsed = str(value).strip().lower()
+        if parsed in MODEL_SOURCES:
+            return parsed
+    if is_app_model:
+        return "app"
+    if not is_remote:
+        return "local"
+    return "custom" if is_custom else "platform"
+
+
 def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
     task = _model_task(item.get("task", item.get("type", "")))
     raw_caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+    is_remote = bool(item.get("isRemote", False))
+    is_custom = bool(item.get("isCustom", False))
+    is_app_model = bool(item.get("isAppModel", False))
     result: dict[str, Any] = {
         "id": str(item.get("id", "")),
         "name": str(item.get("name", "")),
@@ -121,12 +146,22 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
             "stream": bool(raw_caps.get("stream", True)),
             "reasoning": bool(raw_caps.get("reasoning", False)),
         },
-        "isRemote": bool(item.get("isRemote", False)),
-        "isCustom": bool(item.get("isCustom", False)),
-        "isAppModel": bool(item.get("isAppModel", False)),
+        "isRemote": is_remote,
+        "isCustom": is_custom,
+        "source": _model_source(
+            item.get("source"),
+            is_remote=is_remote,
+            is_custom=is_custom,
+            is_app_model=is_app_model,
+        ),
+        "isAppModel": is_app_model,
     }
     if item.get("appBundleId") is not None:
         result["appBundleId"] = str(item["appBundleId"])
+    # 网关没有给出（或为空白）的 appName 不臆造，调用方可回退到 appBundleId。
+    app_name = str(item["appName"]).strip() if item.get("appName") is not None else ""
+    if app_name:
+        result["appName"] = app_name
     return result
 
 

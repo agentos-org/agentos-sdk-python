@@ -147,6 +147,60 @@ def test_model_info_reports_app_model_ownership_only_when_present():
     assert owned["appBundleId"] == "com.demo.app"
 
 
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({}, "local"),
+        ({"isRemote": True}, "platform"),
+        ({"isRemote": True, "isCustom": True}, "custom"),
+        # 没有 isRemote 时，即便 isCustom 为 True 也以运行位置为准。
+        ({"isCustom": True}, "local"),
+        # 应用模型优先级最高。
+        ({"isRemote": True, "isAppModel": True}, "app"),
+        ({"isRemote": True, "isCustom": True, "isAppModel": True}, "app"),
+    ],
+)
+def test_model_info_derives_source_when_gateway_does_not_send_it(flags, expected):
+    model = normalize_model_info({"id": "m1", "task": "chat", **flags})
+
+    assert model["source"] == expected
+
+
+@pytest.mark.parametrize("source", ["local", "platform", "custom", "app"])
+def test_model_info_keeps_the_gateway_source(source):
+    # 网关给出的 source 优先于布尔字段推导的结果。
+    model = normalize_model_info(
+        {"id": "m1", "task": "chat", "isRemote": False, "source": source}
+    )
+
+    assert model["source"] == source
+
+
+def test_model_info_source_is_case_insensitive_and_falls_back_when_unknown():
+    assert normalize_model_info({"id": "m1", "source": " APP "})["source"] == "app"
+    # 未知或空的 source 同样回退为推导。
+    unknown = normalize_model_info({"id": "m2", "isRemote": True, "source": "system"})
+    empty = normalize_model_info({"id": "m3", "source": ""})
+    null = normalize_model_info({"id": "m4", "isRemote": True, "source": None})
+
+    assert unknown["source"] == "platform"
+    assert empty["source"] == "local"
+    assert null["source"] == "platform"
+
+
+def test_model_info_reports_app_name_only_when_non_blank():
+    named = normalize_model_info(
+        {"id": "m1", "isAppModel": True, "appBundleId": "com.demo.app", "appName": " Demo App "}
+    )
+    blank = normalize_model_info({"id": "m2", "isAppModel": True, "appName": "   "})
+    missing = normalize_model_info({"id": "m3", "isAppModel": True})
+    null = normalize_model_info({"id": "m4", "isAppModel": True, "appName": None})
+
+    assert named["appName"] == "Demo App"
+    for model in (blank, missing, null):
+        assert "appName" not in model
+
+
 def test_app_model_normalization_keeps_gateway_qualified_id():
     model = normalize_app_model(
         {

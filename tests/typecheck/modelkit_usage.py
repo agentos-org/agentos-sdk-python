@@ -11,6 +11,7 @@ from agentos_sdk import (
     DecisionRequest,
     DecisionResponse,
     Modality,
+    ModelSource,
     ModelTask,
 )
 
@@ -50,6 +51,10 @@ invalid_update: AppModelUpdate = {"appBundleId": "com.other.app"}  # type: ignor
 # ``decision`` is a first-class task and ``decisions`` an output modality.
 task: ModelTask = "decision"
 modality: Modality = "decisions"
+
+# ``source`` is the mutually exclusive origin of a model.
+source: ModelSource = "app"
+invalid_source: ModelSource = "system"  # type: ignore[assignment]
 
 registration: AppModelRegistration = {"id": "router", "name": "router"}
 full_registration: AppModelRegistration = {

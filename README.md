@@ -221,6 +221,33 @@ Normalized model capabilities include `vision`, `tool_call`, `stream`, and
 `reasoning` booleans. `reasoning` reflects only the server-provided
 `capabilities.reasoning` value and defaults to `False` when omitted.
 
+Every model also carries `source`, the mutually exclusive origin of the model
+(`ModelSource`). Group and label models by it instead of combining `isRemote` /
+`isCustom` / `isAppModel`:
+
+| `source` | Meaning | Suggested group |
+| --- | --- | --- |
+| `"local"` | Runs on this device | Local Models |
+| `"platform"` | Remote model provided by the AgentOS platform | Platform Models |
+| `"custom"` | Remote model configured by the user | Custom Models |
+| `"app"` | Registered by a third-party app | `App · {appName}` (one group per app) |
+
+```python
+groups: dict[str, list[dict]] = {}
+for model in await sdk.modelkit.list_models():
+    if model["source"] == "app":
+        title = f"App · {model.get('appName') or model.get('appBundleId')}"
+    else:
+        title = model["source"]
+    groups.setdefault(title, []).append(model)
+```
+
+App models additionally report `appBundleId` and `appName` (the human-readable
+app name, for group titles; `appName` is only present when the gateway reports
+one, so fall back to `appBundleId`). Against gateways that predate `source`, or
+when it holds an unknown value, `source` is derived from the legacy flags with
+the gateway's rules.
+
 ModelKit also supports:
 
 - `sdk.modelkit.embedding.create(...)`
@@ -282,8 +309,8 @@ and related `TypedDict` definitions for annotations.
 ### App models
 
 Apps can register their own models into the gateway. Registered models show up
-in `list_models()` / `list_models_by_task()` with `isAppModel: True` and the
-owning `appBundleId`.
+in `list_models()` / `list_models_by_task()` with `source: "app"`,
+`isAppModel: True`, the owning `appBundleId` and its `appName`.
 
 The `id` you register is your own local id (1-64 characters from
 `[A-Za-z0-9._-]`); it only has to be unique within your app. The gateway exposes

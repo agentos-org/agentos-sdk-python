@@ -221,6 +221,30 @@ async with AgentOSSDK() as sdk:
 布尔字段。`reasoning` 只使用服务端返回的 `capabilities.reasoning`，字段缺失时
 默认为 `False`。
 
+每个模型还带有 `source`（`ModelSource`），表示模型互斥的来源。请按它分组/打标签，
+而不要再组合 `isRemote` / `isCustom` / `isAppModel` 自行推导：
+
+| `source` | 含义 | 建议分组 |
+| --- | --- | --- |
+| `"local"` | 在本机运行 | 本地模型 |
+| `"platform"` | AgentOS 平台提供的远端模型 | 平台模型 |
+| `"custom"` | 用户自行配置的远端模型 | 自定义模型 |
+| `"app"` | 第三方 app 注册的模型 | `App · {appName}`（每个 app 一组） |
+
+```python
+groups: dict[str, list[dict]] = {}
+for model in await sdk.modelkit.list_models():
+    if model["source"] == "app":
+        title = f"App · {model.get('appName') or model.get('appBundleId')}"
+    else:
+        title = model["source"]
+    groups.setdefault(title, []).append(model)
+```
+
+app 模型还会带有 `appBundleId` 与 `appName`（app 的可读名称，用作分组标题；
+`appName` 仅在网关返回时才有值，缺失时请回退到 `appBundleId`）。对于尚未提供
+`source` 的旧网关，或 `source` 为未知值时，会按网关的规则由旧布尔字段推导。
+
 ModelKit 还支持：
 
 - `sdk.modelkit.embedding.create(...)`
@@ -281,7 +305,8 @@ async with AgentOSSDK() as sdk:
 ### App model
 
 App 可以把自己的模型注册到网关。注册后的模型会出现在 `list_models()` /
-`list_models_by_task()` 中，并带有 `isAppModel: True` 与所属的 `appBundleId`。
+`list_models_by_task()` 中，并带有 `source: "app"`、`isAppModel: True`、所属的
+`appBundleId` 与 `appName`。
 
 注册时传入的 `id` 是 app 自己的本地 id（1-64 个字符，取自 `[A-Za-z0-9._-]`），只需
 在本 app 内唯一。网关对外把模型暴露为 `<id>@<bundleId>`（`qualifiedId`），
