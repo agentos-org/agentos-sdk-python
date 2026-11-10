@@ -156,6 +156,8 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "isAppModel": is_app_model,
     }
+    if item.get("maxOutputTokens") is not None:
+        result["maxOutputTokens"] = item["maxOutputTokens"]
     if item.get("appBundleId") is not None:
         result["appBundleId"] = str(item["appBundleId"])
     # 网关没有给出（或为空白）的 appName 不臆造，调用方可回退到 appBundleId。
@@ -190,6 +192,8 @@ def normalize_app_model(item: Mapping[str, Any]) -> dict[str, Any]:
         result["baseUrl"] = str(item["baseUrl"])
     if item.get("contextWindowSize") is not None:
         result["contextWindowSize"] = item["contextWindowSize"]
+    if item.get("maxOutputTokens") is not None:
+        result["maxOutputTokens"] = item["maxOutputTokens"]
     return result
 
 

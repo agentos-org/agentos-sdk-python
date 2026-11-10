@@ -245,6 +245,14 @@ app 模型还会带有 `appBundleId` 与 `appName`（app 的可读名称，用�
 `appName` 仅在网关返回时才有值，缺失时请回退到 `appBundleId`）。对于尚未提供
 `source` 的旧网关，或 `source` 为未知值时，会按网关的规则由旧布尔字段推导。
 
+模型字典还会带有 `contextWindowSize` 与 `maxOutputTokens`（模型单次响应最多可生成的
+token 数）；`maxOutputTokens` 仅在网关返回时才存在。只有 chat 模型才会返回
+`maxOutputTokens`（embedding、ASR、TTS、decision 模型不生成文本，不包含该键）；返回了
+`contextWindowSize` 的 chat 模型一定会返回 `maxOutputTokens`，模型自身没有该值时与
+`contextWindowSize` 相同。App 注册模型时可同时设置两者
+（`register_app_model(request={"name": ..., "contextWindowSize": 32768,
+"maxOutputTokens": 4096})`）；app 模型记录会原样返回，`update_app_model` 也可以修改。
+
 ModelKit 还支持：
 
 - `sdk.modelkit.embedding.create(...)`

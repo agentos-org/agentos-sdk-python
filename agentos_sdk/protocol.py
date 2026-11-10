@@ -326,6 +326,8 @@ class AppModel(TypedDict):
     baseUrl: NotRequired[str]
     hasApiKey: bool
     contextWindowSize: NotRequired[int]
+    # Maximum number of tokens the model can generate in one response.
+    maxOutputTokens: NotRequired[int]
     isDisabled: bool
     appBundleId: str
     appName: str
@@ -354,6 +356,8 @@ class AppModelRegistration(TypedDict):
     baseUrl: NotRequired[str]
     apiKey: NotRequired[str]
     contextWindowSize: NotRequired[int]
+    # Maximum number of tokens the model can generate in one response.
+    maxOutputTokens: NotRequired[int]
     appBundleId: NotRequired[str]
     appName: NotRequired[str]
 
@@ -378,6 +382,7 @@ class AppModelUpdate(TypedDict, total=False):
     baseUrl: str
     apiKey: str
     contextWindowSize: int
+    maxOutputTokens: int
     appName: str
 
 

@@ -133,7 +133,14 @@ async def test_list_models_reports_source_and_app_name_from_the_gateway():
         return httpx.Response(
             200,
             json=[
-                {"id": "a1", "name": "local-chat", "task": "chat", "source": "local"},
+                {
+                    "id": "a1",
+                    "name": "local-chat",
+                    "task": "chat",
+                    "source": "local",
+                    "contextWindowSize": 8192,
+                    "maxOutputTokens": 4096,
+                },
                 {
                     "id": "b2",
                     "name": "platform-chat",
@@ -165,6 +172,10 @@ async def test_list_models_reports_source_and_app_name_from_the_gateway():
     models = await _modelkit(handler).list_models()
 
     assert [m["source"] for m in models] == ["local", "platform", "custom", "app"]
+    assert models[0]["contextWindowSize"] == 8192
+    assert models[0]["maxOutputTokens"] == 4096
+    for model in models[1:]:
+        assert "maxOutputTokens" not in model
     assert models[3]["appBundleId"] == "com.demo.app"
     assert models[3]["appName"] == "Demo App"
     for model in models[:3]:
@@ -304,6 +315,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
                     "baseUrl": "http://127.0.0.1:9000",
                     "hasApiKey": True,
                     "contextWindowSize": 8192,
+                    "maxOutputTokens": 4096,
                     "isDisabled": True,
                     "appBundleId": "com.demo.app",
                     "appName": "Demo",
@@ -331,6 +343,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
         "baseUrl": "http://127.0.0.1:9000",
         "hasApiKey": True,
         "contextWindowSize": 8192,
+        "maxOutputTokens": 4096,
         "isDisabled": True,
         "appBundleId": "com.demo.app",
         "appName": "Demo",
@@ -341,6 +354,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
     assert models[1]["input"] == ["text"]
     assert "baseUrl" not in models[1]
     assert "contextWindowSize" not in models[1]
+    assert "maxOutputTokens" not in models[1]
 
 
 @pytest.mark.asyncio
@@ -362,12 +376,19 @@ async def test_app_model_write_calls_send_bearer_token_and_id_paths():
             "task": "decision",
             "baseUrl": "http://127.0.0.1:9000",
             "apiKey": "secret",
+            "contextWindowSize": 8192,
+            "maxOutputTokens": 4096,
         },
     )
     updated = await modelkit.update_app_model(
         "token-1",
         "6f78dcce6717",
-        {"name": "renamed", "task": "decision", "capabilities": {"reasoning": False}},
+        {
+            "name": "renamed",
+            "task": "decision",
+            "capabilities": {"reasoning": False},
+            "maxOutputTokens": 2048,
+        },
     )
     await modelkit.toggle_app_model("token-1", "6f78dcce6717")
     await modelkit.unregister_app_model("token-1", "6f78dcce6717")
@@ -387,11 +408,14 @@ async def test_app_model_write_calls_send_bearer_token_and_id_paths():
         "task": "decision",
         "baseUrl": "http://127.0.0.1:9000",
         "apiKey": "secret",
+        "contextWindowSize": 8192,
+        "maxOutputTokens": 4096,
     }
     assert json.loads(seen[1].content.decode()) == {
         "name": "renamed",
         "task": "decision",
         "capabilities": {"reasoning": False},
+        "maxOutputTokens": 2048,
     }
     assert seen[2].content == b""
     assert seen[3].content == b""

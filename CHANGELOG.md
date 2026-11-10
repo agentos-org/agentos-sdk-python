@@ -2,6 +2,10 @@
 
 ## 1.1.0 - Unreleased
 
+- Added `maxOutputTokens` (the maximum number of tokens a model can generate in
+  one response, the platform's `maxTokens`) to model info and app model
+  records/requests, next to `contextWindowSize`. It is omitted when the gateway
+  does not report it; the `AppModel*` type declarations include it.
 - Added HarnessKit support for the authenticated `/harnesskit/*` Gateway routes:
   `sdk.harnesskit` (with `health`, `get_runtime`, `switch_engine`,
   `list_threads`, `get_thread`, `rename_thread`, `delete_thread`, `start_run`,

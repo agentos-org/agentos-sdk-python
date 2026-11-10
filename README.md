@@ -248,6 +248,17 @@ one, so fall back to `appBundleId`). Against gateways that predate `source`, or
 when it holds an unknown value, `source` is derived from the legacy flags with
 the gateway's rules.
 
+Model dicts also carry `contextWindowSize` and `maxOutputTokens` (the maximum
+number of tokens the model can generate in one response); `maxOutputTokens` is
+only present when the gateway reports it. Only chat models report
+`maxOutputTokens` (embedding, ASR, TTS and decision models do not generate
+text, so the key is absent for them); a chat model that reports
+`contextWindowSize` reports `maxOutputTokens` too, using the same number when it
+has no value of its own. Apps can set both when registering a model
+(`register_app_model(request={"name": ..., "contextWindowSize": 32768,
+"maxOutputTokens": 4096})`); app model records report them back, and
+`update_app_model` can change them.
+
 ModelKit also supports:
 
 - `sdk.modelkit.embedding.create(...)`
