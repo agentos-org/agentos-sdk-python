@@ -2,6 +2,18 @@
 
 ## 1.1.0 - Unreleased
 
+- Added `billingType` (`ModelBillingType`: `"free"`, `"plan"` or `"payAsYouGo"`) to
+  model info for system models that are not benefit card models. It is omitted for
+  benefit card, local, custom and app models, and on gateways that predate the
+  field; blank and unknown values are dropped. Pickers can mark each type with a
+  badge.
+- Added `isBenefitCard`, `benefitCardId` and `benefitCardName` to model info for
+  the models a benefit card serves. A card model keeps `source` `"platform"` and
+  its plain `name` / `alias`; the same model can be listed once for the plan and
+  once per card, and only `id` and the card fields tell them apart. Group card
+  models one group per card (for example `Remote · System · {benefitCardName}`,
+  falling back to `benefitCardId`). The fields are omitted for other models and
+  on gateways that predate them; blank values are dropped.
 - Added `maxOutputTokens` (the maximum number of tokens a model can generate in
   one response, the platform's `maxTokens`) to model info and app model
   records/requests, next to `contextWindowSize`. It is omitted when the gateway

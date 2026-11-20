@@ -228,7 +228,7 @@ Every model also carries `source`, the mutually exclusive origin of the model
 | `source` | Meaning | Suggested group |
 | --- | --- | --- |
 | `"local"` | Runs on this device | Local Models |
-| `"platform"` | Remote model provided by the AgentOS platform | Platform Models |
+| `"platform"` | Remote model provided by the AgentOS platform | Platform Models, plus `Remote · System · {benefitCardName}` for each benefit card (see below) |
 | `"custom"` | Remote model configured by the user | Custom Models |
 | `"app"` | Registered by a third-party app | `App · {appName}` (one group per app) |
 
@@ -247,6 +247,24 @@ app name, for group titles; `appName` is only present when the gateway reports
 one, so fall back to `appBundleId`). Against gateways that predate `source`, or
 when it holds an unknown value, `source` is derived from the legacy flags with
 the gateway's rules.
+
+Models served through a benefit card keep `source` `"platform"` and their plain
+`name` / `alias`, and additionally report `isBenefitCard`, `benefitCardId` and
+`benefitCardName` (`benefitCardName` is only present when the gateway reports
+one, so fall back to `benefitCardId`). The same model can be listed once for the
+plan and once per card, so tell them apart by `id` or the card fields, and show
+each card as its own group:
+
+```python
+def system_group_title(model: dict) -> str:
+    if model.get("isBenefitCard"):
+        return f"Remote · System · {model.get('benefitCardName') or model.get('benefitCardId')}"
+    return "Remote · System"
+```
+
+System models that are not benefit card models also report `billingType`
+(`"free"`, `"plan"` or `"payAsYouGo"`; omitted when unknown and for every other
+model), so a picker can mark each type with a small badge.
 
 Model dicts also carry `contextWindowSize` and `maxOutputTokens` (the maximum
 number of tokens the model can generate in one response); `maxOutputTokens` is

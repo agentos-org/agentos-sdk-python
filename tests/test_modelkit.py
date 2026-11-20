@@ -183,6 +183,67 @@ async def test_list_models_reports_source_and_app_name_from_the_gateway():
 
 
 @pytest.mark.asyncio
+async def test_list_models_reports_benefit_card_models_next_to_plan_models():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "subscription:deepseek-v4-flash",
+                    "name": "deepseek-v4-flash",
+                    "task": "chat",
+                    "isRemote": True,
+                    "source": "platform",
+                },
+                {
+                    "id": "bc_7",
+                    "name": "deepseek-v4-flash",
+                    "task": "chat",
+                    "isRemote": True,
+                    "source": "platform",
+                    "isBenefitCard": True,
+                    "benefitCardId": "card-1",
+                    "benefitCardName": "Spring card",
+                },
+            ],
+        )
+
+    models = await _modelkit(handler).list_models()
+
+    assert [m["source"] for m in models] == ["platform", "platform"]
+    assert models[0]["name"] == models[1]["name"]
+    assert "isBenefitCard" not in models[0]
+    assert models[1]["isBenefitCard"] is True
+    assert models[1]["benefitCardId"] == "card-1"
+    assert models[1]["benefitCardName"] == "Spring card"
+
+
+@pytest.mark.asyncio
+async def test_list_models_reports_the_billing_type_of_system_models():
+    platform = {"isRemote": True, "source": "platform", "task": "chat"}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "subscription:a", "name": "a", **platform, "billingType": "free"},
+                {"id": "subscription:b", "name": "b", **platform, "billingType": "plan"},
+                {"id": "bc_9", "name": "c", **platform, "billingType": " PayAsYouGo "},
+                # No field (benefit card, local, custom, old gateway), blank and unknown values.
+                {"id": "bc_7", "name": "d", **platform, "isBenefitCard": True},
+                {"id": "blank", "name": "e", **platform, "billingType": "  "},
+                {"id": "unknown", "name": "f", **platform, "billingType": "subscription"},
+            ],
+        )
+
+    models = await _modelkit(handler).list_models()
+
+    assert [m["billingType"] for m in models[:3]] == ["free", "plan", "payAsYouGo"]
+    for model in models[3:]:
+        assert "billingType" not in model, model["id"]
+
+
+@pytest.mark.asyncio
 async def test_list_models_derives_source_when_the_gateway_does_not_send_it():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

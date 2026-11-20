@@ -201,6 +201,48 @@ def test_model_info_reports_app_name_only_when_non_blank():
         assert "appName" not in model
 
 
+def test_model_info_reports_benefit_card_fields_only_for_card_models():
+    plan = normalize_model_info(
+        {"id": "subscription:m", "name": "m", "isRemote": True, "source": "platform"}
+    )
+    card = normalize_model_info(
+        {
+            "id": "bc_7",
+            "name": "m",
+            "isRemote": True,
+            "source": "platform",
+            "isBenefitCard": True,
+            "benefitCardId": "card-1",
+            "benefitCardName": " Spring card ",
+        }
+    )
+    blank_name = normalize_model_info(
+        {
+            "id": "bc_8",
+            "isRemote": True,
+            "source": "platform",
+            "isBenefitCard": True,
+            "benefitCardId": "card-2",
+            "benefitCardName": "   ",
+        }
+    )
+
+    # A card model keeps its platform source and plain name.
+    assert plan["source"] == card["source"] == blank_name["source"] == "platform"
+    assert card["name"] == plan["name"]
+    for key in ("isBenefitCard", "benefitCardId", "benefitCardName"):
+        assert key not in plan
+
+    assert card["isBenefitCard"] is True
+    assert card["benefitCardId"] == "card-1"
+    assert card["benefitCardName"] == "Spring card"
+
+    # A blank card name is dropped; the card id stays available as a label.
+    assert blank_name["isBenefitCard"] is True
+    assert blank_name["benefitCardId"] == "card-2"
+    assert "benefitCardName" not in blank_name
+
+
 def test_app_model_normalization_keeps_gateway_generated_id():
     model = normalize_app_model(
         {"id": "6f78dcce6717", "name": "router", "appBundleId": "com.demo.app"}
