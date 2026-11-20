@@ -39,6 +39,7 @@ from agentos_sdk.protocol import (
     HarnessKitEvent,
     HarnessKitHealth,
     HarnessKitOperationalSnapshot,
+    HarnessKitPrivateToolsRegistrationResult,
     HarnessKitRunAccepted,
     HarnessKitRunResult,
     HarnessKitRuntimeInfo,
@@ -186,6 +187,13 @@ class AgentOSSDK:
             return info["token"]
 
     def _should_recover_app_auth(self, error: Exception) -> bool:
+        if isinstance(error, ApiError) and error.status == 403 and isinstance(error.data, Mapping):
+            details = error.data.get("error")
+            if (
+                isinstance(details, Mapping)
+                and details.get("code") == "harness_host_access_forbidden"
+            ):
+                return False
         if isinstance(error, ApiError) and error.status in {401, 403}:
             return True
         text = _collect_error_text(error).lower()
@@ -950,10 +958,10 @@ class HarnessKitModule:
 
     Call ``agentos.register_bundle()`` first. Every method uses the active app
     token and, after an authentication failure, re-registers the bundle once and
-    retries. Installable process Apps must declare ``harnessKit`` to receive a
-    Harness runtime. Runtime controls (``get_runtime``, ``switch_engine``) and
-    ``get_operational_snapshot`` are reserved for the built-in Harness App; other
-    Apps get an ``ApiError`` with status 403.
+    retries. The Gateway normally routes Apps to a shared Harness runtime and
+    scopes their data by bundle ID. ``switch_engine`` and
+    ``get_operational_snapshot`` are reserved for the built-in Harness App;
+    other Apps get an ``ApiError`` with status 403.
     """
 
     def __init__(self, sdk: AgentOSSDK) -> None:
@@ -1001,6 +1009,20 @@ class HarnessKitModule:
         """Delete an idle thread."""
         return await self._sdk._with_app_auth_retry(
             lambda token: self._sdk.harnessKit.delete_thread(token, thread_id)
+        )
+
+    async def register_private_tools(
+        self, *, thread_id: str, registration: Mapping[str, Any]
+    ) -> HarnessKitPrivateToolsRegistrationResult:
+        """Register or replace a local App's OpenTool callbacks for a thread.
+
+        The callback token in ``registration`` is separate from the AppKit token.
+        The Gateway requires a direct local connection from an external App.
+        """
+        return await self._sdk._with_app_auth_retry(
+            lambda token: self._sdk.harnessKit.register_private_tools(
+                token, thread_id, registration
+            )
         )
 
     async def start_run(
@@ -1099,6 +1121,7 @@ class HarnessKitModule:
     getThread = get_thread
     renameThread = rename_thread
     deleteThread = delete_thread
+    registerPrivateTools = register_private_tools
     startRun = start_run
     submitCommand = submit_command
     getRunResult = get_run_result

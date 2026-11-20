@@ -1,7 +1,12 @@
 # Changelog
 
-## 1.1.0 - Unreleased
+## 1.1.1
 
+- Added HarnessKit private App tool registration with `register_private_tools`
+  and `registerPrivateTools` on both the authenticated facade and explicit-token
+  client. Added registration, result and tool policy type declarations.
+- Preserve the current AppKit token when HarnessKit returns
+  `harness_host_access_forbidden` for a restricted action.
 - Added `billingType` (`ModelBillingType`: `"free"`, `"plan"` or `"payAsYouGo"`) to
   model info for system models that are not benefit card models. It is omitted for
   benefit card, local, custom and app models, and on gateways that predate the
@@ -18,6 +23,29 @@
   one response, the platform's `maxTokens`) to model info and app model
   records/requests, next to `contextWindowSize`. It is omitted when the gateway
   does not report it; the `AppModel*` type declarations include it.
+- Model info now reports `source` (`ModelSource`: `"local"` / `"platform"` /
+  `"custom"` / `"app"`), the gateway's mutually exclusive model origin, and
+  `appName` for app models. Group and label models by `source` (for example
+  `App · {appName}`) instead of combining `isRemote` / `isCustom` /
+  `isAppModel`. `source` is always present: it is derived from those flags with
+  the gateway's rules when the gateway predates `source` or reports an unknown
+  value. `appName` is only present when the gateway reports a non-blank one.
+  The `ModelSource` type declaration was added.
+- **Breaking:** The gateway generates app model IDs. `AppModelRegistration` takes
+  no `id`; the gateway derives a 12-character hashid from the app's bundle ID and
+  the model `name` and returns it as `AppModelWriteResult["id"]`. Store it: it is the
+  `model_id` of `update_app_model` / `unregister_app_model` /
+  `toggle_app_model` (looked up only among the calling app's models, otherwise
+  `404`) and the `model` of requests. `AppModel["id"]` and the model `id` in
+  `list_models()` report the same value. A model's `name` is unique within its
+  app: registering an existing `name` replaces that model and keeps its id
+  (`updated` is true), and renaming through `update_app_model` keeps the id.
+  `409` means the id derived from `name` is still held by a renamed model of the
+  same app, or `update_app_model` renames a model to a `name` another model of
+  the app already uses.
+
+## 1.1.0
+
 - Added HarnessKit support for the authenticated `/harnesskit/*` Gateway routes:
   `sdk.harnesskit` (with `health`, `get_runtime`, `switch_engine`,
   `list_threads`, `get_thread`, `rename_thread`, `delete_thread`, `start_run`,
@@ -48,26 +76,6 @@
   the same methods with an explicit `bearer_token` argument.
 - Model info now reports `isAppModel` and `appBundleId` for models registered
   by apps, and `AppModel*` type declarations were added.
-- Model info now reports `source` (`ModelSource`: `"local"` / `"platform"` /
-  `"custom"` / `"app"`), the gateway's mutually exclusive model origin, and
-  `appName` for app models. Group and label models by `source` (for example
-  `App · {appName}`) instead of combining `isRemote` / `isCustom` /
-  `isAppModel`. `source` is always present: it is derived from those flags with
-  the gateway's rules when the gateway predates `source` or reports an unknown
-  value. `appName` is only present when the gateway reports a non-blank one.
-  The `ModelSource` type declaration was added.
-- The gateway generates app model IDs. `AppModelRegistration` takes no `id`; the
-  gateway derives a 12-character hashid from the app's bundle ID and the model
-  `name` and returns it as `AppModelWriteResult["id"]`. Store it: it is the
-  `model_id` of `update_app_model` / `unregister_app_model` /
-  `toggle_app_model` (looked up only among the calling app's models, otherwise
-  `404`) and the `model` of requests. `AppModel["id"]` and the model `id` in
-  `list_models()` report the same value. A model's `name` is unique within its
-  app: registering an existing `name` replaces that model and keeps its id
-  (`updated` is true), and renaming through `update_app_model` keeps the id.
-  `409` means the id derived from `name` is still held by a renamed model of the
-  same app, or `update_app_model` renames a model to a `name` another model of
-  the app already uses.
 - Fixed models with `decisions` output being reported as `text` output.
 
 ## 1.0.0 - 2026-09-01

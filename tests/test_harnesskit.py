@@ -1,4 +1,5 @@
 import json
+from types import MappingProxyType
 
 import httpx
 import pytest
@@ -7,6 +8,24 @@ from agentos_sdk import AgentOSSDK, ApiError
 from agentos_sdk.clients.harnesskit import HarnessKitClient
 from agentos_sdk.sdk import HarnessKitModule
 from agentos_sdk.transport import ApiClient
+
+
+_PRIVATE_TOOLS_REGISTRATION = {
+    "endpoint": "http://127.0.0.1:8123/",
+    "token": "12345678-1234-1234-1234-123456789abc",
+    "specification": {
+        "opentool": "1.0.0",
+        "info": {"title": "App tools", "version": "1.0.0"},
+        "functions": [
+            {
+                "name": "list_assets",
+                "description": "List assets",
+                "parameters": [],
+                "return": {"name": "result", "schema": {"type": "object"}},
+            }
+        ],
+    },
+}
 
 
 def _event(sequence: int, event_type: str = "run.started", run_id: str = "run-1") -> dict:
@@ -218,6 +237,7 @@ async def test_client_rejects_empty_and_dot_ids_without_sending_requests(bad_id)
         client.get_thread("tok", bad_id),
         client.rename_thread("tok", bad_id, "title"),
         client.delete_thread("tok", bad_id),
+        client.register_private_tools("tok", bad_id, _PRIVATE_TOOLS_REGISTRATION),
         client.start_run("tok", bad_id, {"requestId": "r"}),
         client.submit_command("tok", bad_id, {"type": "stop_turn", "commandId": "c"}),
         client.get_run_result("tok", bad_id),
@@ -228,6 +248,22 @@ async def test_client_rejects_empty_and_dot_ids_without_sending_requests(bad_id)
             await call
 
     assert recorder.requests == []
+
+
+@pytest.mark.asyncio
+async def test_client_registers_private_tools_with_encoded_thread_and_callback_credentials():
+    recorder = _Recorder(httpx.Response(200, json={"toolId": "app-private:abc123"}))
+    client = _client(recorder)
+
+    result = await client.register_private_tools(
+        "app-token", "thread/a", MappingProxyType(_PRIVATE_TOOLS_REGISTRATION)
+    )
+
+    assert result == {"toolId": "app-private:abc123"}
+    assert recorder.last.method == "PUT"
+    assert recorder.last.url.raw_path == b"/harnesskit/v1/threads/thread%2Fa/private-tools"
+    assert recorder.last.headers["authorization"] == "Bearer app-token"
+    assert json.loads(recorder.last.content) == _PRIVATE_TOOLS_REGISTRATION
 
 
 @pytest.mark.asyncio
@@ -251,6 +287,7 @@ async def test_start_run_overrides_thread_id_and_preserves_extension_fields():
         "goal": "hello",
         "llmConfig": {"model": "model-1"},
         "queueMode": "append",
+        "toolPolicy": {"allowedToolIds": ["app-private:abc123"]},
         "threadId": "stale-body-thread",
     }
 
@@ -265,6 +302,7 @@ async def test_start_run_overrides_thread_id_and_preserves_extension_fields():
         # Unset llmConfig fields are not invented by the SDK.
         "llmConfig": {"model": "model-1"},
         "queueMode": "append",
+        "toolPolicy": {"allowedToolIds": ["app-private:abc123"]},
         "threadId": "thread-1",
     }
     assert request["threadId"] == "stale-body-thread"  # caller's dict is not mutated
@@ -625,6 +663,7 @@ def test_client_camel_case_aliases_point_to_the_same_methods():
         ("get_thread", "getThread"),
         ("rename_thread", "renameThread"),
         ("delete_thread", "deleteThread"),
+        ("register_private_tools", "registerPrivateTools"),
         ("start_run", "startRun"),
         ("submit_command", "submitCommand"),
         ("open_events", "openEvents"),
@@ -689,7 +728,7 @@ async def test_facade_refreshes_an_expired_token_and_retries_once():
 
 
 @pytest.mark.asyncio
-async def test_facade_surfaces_forbidden_runtime_controls_after_a_single_retry():
+async def test_facade_surfaces_forbidden_runtime_controls_without_refreshing_token():
     forbidden = {
         "error": {
             "code": "harness_host_access_forbidden",
@@ -712,7 +751,87 @@ async def test_facade_surfaces_forbidden_runtime_controls_after_a_single_retry()
 
     assert error.value.status == 403
     assert error.value.data == forbidden
+    assert register_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expired_status", [401, 403])
+async def test_facade_refreshes_private_tool_registration_without_changing_callback_token(
+    expired_status,
+):
+    requests: list[httpx.Request] = []
+    register_count = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal register_count
+        if request.url.path == "/appkit/register":
+            register_count += 1
+            return httpx.Response(200, json={"token": f"app-token-{register_count}"})
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(expired_status, json={"error": "token expired"})
+        return httpx.Response(200, json={"toolId": "app-private:abc123"})
+
+    async with _sdk(handler) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.example.external"})
+        result = await sdk.harnesskit.register_private_tools(
+            thread_id="thread/a", registration=_PRIVATE_TOOLS_REGISTRATION
+        )
+
+    assert result == {"toolId": "app-private:abc123"}
     assert register_count == 2
+    assert [request.headers["authorization"] for request in requests] == [
+        "Bearer app-token-1",
+        "Bearer app-token-2",
+    ]
+    assert all(request.method == "PUT" for request in requests)
+    assert all(
+        request.url.raw_path == b"/harnesskit/v1/threads/thread%2Fa/private-tools"
+        for request in requests
+    )
+    assert [json.loads(request.content) for request in requests] == [
+        _PRIVATE_TOOLS_REGISTRATION,
+        _PRIVATE_TOOLS_REGISTRATION,
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_generic_request", [False, True])
+async def test_private_tool_access_denial_preserves_the_active_app_token(use_generic_request):
+    forbidden = {"error": {"code": "harness_host_access_forbidden", "message": "access denied"}}
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "app-token"})
+        if request.url.path == "/harnesskit/healthz":
+            return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(403, json=forbidden)
+
+    async with _sdk(handler) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.example.external"})
+        with pytest.raises(ApiError) as error:
+            if use_generic_request:
+                await sdk.harnesskit.request(
+                    "/v1/threads/thread/private-tools",
+                    method="PUT",
+                    data=_PRIVATE_TOOLS_REGISTRATION,
+                )
+            else:
+                await sdk.harnesskit.register_private_tools(
+                    thread_id="thread", registration=_PRIVATE_TOOLS_REGISTRATION
+                )
+        assert error.value.status == 403
+        assert error.value.data == forbidden
+        await sdk.harnesskit.health()
+
+    assert [request.url.path for request in requests] == [
+        "/appkit/register",
+        "/harnesskit/v1/threads/thread/private-tools",
+        "/harnesskit/healthz",
+    ]
+    assert requests[-1].headers["authorization"] == "Bearer app-token"
 
 
 @pytest.mark.asyncio
@@ -866,6 +985,7 @@ def test_facade_camel_case_aliases_point_to_the_same_methods():
         ("get_thread", "getThread"),
         ("rename_thread", "renameThread"),
         ("delete_thread", "deleteThread"),
+        ("register_private_tools", "registerPrivateTools"),
         ("start_run", "startRun"),
         ("submit_command", "submitCommand"),
         ("get_run_result", "getRunResult"),

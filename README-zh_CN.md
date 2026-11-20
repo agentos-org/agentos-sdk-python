@@ -535,10 +535,10 @@ async with AgentOSSDK() as sdk:
 
 ## HarnessKit
 
-HarnessKit 通过 Gateway 把请求转发到当前已注册 AppKit bundle 所对应的 Harness
-runtime。请先调用 `sdk.agentos.register_bundle()` 注册应用。安装型进程 App 需要声明
-`harnessKit` 才能获得 Harness runtime；内置 Harness App 使用宿主的默认 runtime。
-`sdk.harnesskit` 的所有方法都会使用当前 AppKit token，并在鉴权失败后重试一次。
+HarnessKit 通过 Gateway 把请求转发到共享的宿主 Harness runtime。请先调用
+`sdk.agentos.register_bundle()` 注册应用。Gateway 根据 bundle ID 隔离外部 App 的
+线程、run 和事件。`sdk.harnesskit` 的所有方法都会使用当前 AppKit token，并在鉴权
+失败后重试一次。
 
 | 方法 | 参数 | 说明 |
 | --- | --- | --- |
@@ -546,6 +546,7 @@ runtime。请先调用 `sdk.agentos.register_bundle()` 注册应用。安装型�
 | `get_runtime()` / `switch_engine(engine=...)` | `engine` | 读取运行时引擎，或请求切换引擎。 |
 | `list_threads()` / `get_thread(thread_id=...)` | `thread_id` | 列出持久化会话线程，或读取单个线程快照。 |
 | `rename_thread(thread_id=..., title=...)` / `delete_thread(thread_id=...)` | `thread_id`、`title` | 修改线程标题，或删除空闲线程。 |
+| `register_private_tools(thread_id=..., registration=...)` | `thread_id`、`HarnessKitPrivateToolsRegistration` | 为线程注册或替换本地 App 的 OpenTool 回调。 |
 | `start_run(thread_id=..., request=...)` | `thread_id`、run 请求 | 启动一次 Harness run 并返回其 `runId`。 |
 | `submit_command(thread_id=..., command=...)` | `thread_id`、命令 | 提交工作或控制命令；被拒绝的命令会返回其回执。 |
 | `events(thread_id=..., after_sequence=0, run_id=None)` | `thread_id`、`after_sequence`、`run_id` | 打开可续传的 SSE 事件流，返回带类型标注的事件。 |
@@ -607,15 +608,75 @@ finally:
 
 - Harness 拒绝的命令会以 HTTP `400` 加回执体返回。`submit_command()` 会把该回执
   （`status == "rejected"`）作为结果返回而不是抛出异常；其它错误一律抛出 `ApiError`。
-- 运行时控制（`get_runtime()`、`switch_engine()`）和 `get_operational_snapshot()`
-  仅限内置 Harness App 使用，其它 App 会得到状态码为 `403` 的 `ApiError`。当所配置的
-  引擎没有提供可选的读取器时，`get_operational_snapshot()` 还会返回 `501`。
+- `switch_engine()` 和 `get_operational_snapshot()` 仅限内置 Harness App 使用，其它
+  App 会得到状态码为 `403` 的 `ApiError`。当所配置的引擎没有提供可选的读取器时，
+  `get_operational_snapshot()` 还会返回 `501`。
 - 线程 ID 与 run ID 会做百分号编码。空 ID 以及 `.` / `..` 会在发出请求前抛出
   `ValueError`。
 - `request()` 和 `request_stream()` 接受相对 Harness API 根的路径（`/harnesskit`
   前缀可省略）。绝对 URL、`.` / `..` 路径段以及格式错误的 URL 编码会抛出
   `ValueError`，调用方传入的 `authorization` 头会被 AppKit token 替换。`path` 中自带的
   查询串会被保留，`query` 中的同名键会覆盖它。
+
+### 注册 App 私有工具
+
+外部 App 可以通过本机直接连接 Gateway，为自己的线程注册 OpenTool 函数。请先启动
+App 的 HTTP 回调服务，注册时使用该服务配置的 UUID 格式回调 token。这个 token 与
+调用 Gateway 使用的 AppKit token 各自独立。
+
+```python
+import uuid
+
+from agentos_sdk import AgentOSSDK
+
+
+async def run_with_app_tools(callback_token: str):
+    async with AgentOSSDK(base_url="http://127.0.0.1:8888") as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
+        binding = await sdk.harnesskit.register_private_tools(
+            thread_id="research-thread",
+            registration={
+                "endpoint": "http://127.0.0.1:8123/",
+                "token": callback_token,
+                "specification": {
+                    "opentool": "1.0.0",
+                    "info": {"title": "App tools", "version": "1.0.0"},
+                    "functions": [{
+                        "name": "list_assets",
+                        "description": "List the app assets",
+                        "parameters": [],
+                        "return": {"name": "result", "schema": {"type": "object"}},
+                    }],
+                },
+            },
+        )
+        return await sdk.harnesskit.start_run(
+            thread_id="research-thread",
+            request={
+                "requestId": str(uuid.uuid4()),
+                "goal": "列出 App 的资源",
+                "llmConfig": {"model": "your-model"},
+                "toolPolicy": {"allowedToolIds": [binding["toolId"]]},
+            },
+        )
+```
+
+`endpoint` 必须是 `http://127.0.0.1:<port>/` 格式的根地址。回调服务需要接受
+`Authorization: Bearer <token>`，并提供以下接口。
+
+- `GET /private-tools/opentool/version` 用于健康检查，返回 HTTP `200`。
+- `POST /private-tools/opentool/call` 接收包含 `jsonrpc: "2.0.0"`、`id`、`method` 和
+  `params` 的 JSON。响应返回 HTTP `200`，JSON 中包含相同的 `jsonrpc`、`id`，以及
+  `result` 或 `error`。
+- `POST /private-tools/opentool/streamCall` 用于流式函数。返回 SSE 数据事件，事件数据
+  使用相同的 JSON 响应格式，最后发送 `DONE` 事件。
+
+返回的 `toolId` 标识该线程注册的工具。如果使用 `toolPolicy.allowedToolIds` 允许列表，
+需要把它加入列表。省略允许列表或设置为 `None` 表示不限制工具，空列表表示不允许
+任何工具。同一线程再次注册会替换原有绑定。删除线程或回调服务连续未通过健康检查时，
+绑定会被移除。Harness 重启或绑定被移除后，需要重新注册。Gateway 对远程注册和内置
+Harness App 的注册返回 HTTP `403` 和 `harness_host_access_forbidden`，该错误不会触发
+AppKit token 刷新。
 
 ## NotifyKit
 

@@ -16,6 +16,7 @@ from agentos_sdk.protocol import (
     HarnessKitEvent,
     HarnessKitHealth,
     HarnessKitOperationalSnapshot,
+    HarnessKitPrivateToolsRegistrationResult,
     HarnessKitRunAccepted,
     HarnessKitRunResult,
     HarnessKitRuntimeInfo,
@@ -87,6 +88,22 @@ class HarnessKitClient:
     ) -> HarnessKitThreadDeleteResult:
         """Delete an idle thread (``DELETE /v1/threads/{threadId}``)."""
         return await self.request(bearer_token, _thread_path(thread_id), method="DELETE")
+
+    async def register_private_tools(
+        self, bearer_token: str, thread_id: str, registration: Mapping[str, Any]
+    ) -> HarnessKitPrivateToolsRegistrationResult:
+        """Register or replace a local App's OpenTool callbacks for a thread.
+
+        ``registration`` contains the callback ``endpoint``, callback ``token``
+        and OpenTool ``specification``. The callback token is separate from the
+        AppKit bearer token. Returns the registered ``toolId``.
+        """
+        return await self.request(
+            bearer_token,
+            f"{_thread_path(thread_id)}/private-tools",
+            method="PUT",
+            data=dict(registration),
+        )
 
     async def start_run(
         self, bearer_token: str, thread_id: str, request: Mapping[str, Any]
@@ -237,6 +254,7 @@ class HarnessKitClient:
     getThread = get_thread
     renameThread = rename_thread
     deleteThread = delete_thread
+    registerPrivateTools = register_private_tools
     startRun = start_run
     submitCommand = submit_command
     openEvents = open_events

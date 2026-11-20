@@ -414,8 +414,7 @@ class HarnessKitHealth(TypedDict):
 class HarnessKitRuntimeInfo(TypedDict):
     """Response of ``GET /harnesskit/v1/runtime/harness-engine``.
 
-    ``status`` is ``starting``, ``ready`` or ``switching``. Only the built-in
-    Harness App may read or change the runtime engine.
+    ``status`` is ``starting``, ``ready`` or ``switching``.
     """
 
     status: str
@@ -474,6 +473,22 @@ class HarnessKitThreadDeleteResult(TypedDict):
     threadId: str
 
 
+class HarnessKitPrivateToolsRegistration(TypedDict):
+    """Local callback and OpenTool specification to register for a thread.
+
+    ``token`` authenticates requests to the callback service and is separate
+    from the AppKit token used to call HarnessKit.
+    """
+
+    endpoint: str
+    token: str
+    specification: dict[str, Any]
+
+
+class HarnessKitPrivateToolsRegistrationResult(TypedDict):
+    toolId: str
+
+
 class HarnessKitLlmConfig(TypedDict):
     """Model configuration of a run. Only ``model`` is required.
 
@@ -496,17 +511,31 @@ class HarnessKitLlmConfig(TypedDict):
     supportsReasoning: NotRequired[bool]
 
 
+class HarnessKitToolPolicy(TypedDict):
+    """Tool visibility and approval rules for a run or turn.
+
+    A null or absent ``allowedToolIds`` leaves tools unrestricted; an empty
+    list allows no tools. Denied tools take precedence over allowed tools.
+    """
+
+    allowedToolIds: NotRequired[list[str] | None]
+    deniedToolIds: NotRequired[list[str]]
+    approvalMode: NotRequired[str]
+    requireApprovalForSideEffects: NotRequired[bool]
+
+
 class HarnessKitRunRequest(TypedDict):
     """Request body of ``start_run``.
 
     The minimum useful fields are ``requestId``, ``goal`` and ``llmConfig.model``.
-    Newer Harness fields (``toolPolicy``, ``limits``, ``plan``, ...) are passed
+    Newer Harness fields (``limits``, ``plan``, ...) are passed
     through at runtime even though they are not declared here.
     """
 
     requestId: str
     goal: str
     llmConfig: HarnessKitLlmConfig
+    toolPolicy: NotRequired[HarnessKitToolPolicy | None]
     actorId: NotRequired[str]
     messages: NotRequired[list[HarnessKitThreadMessage]]
     context: NotRequired[dict[str, Any]]
@@ -532,6 +561,7 @@ class HarnessKitCommand(TypedDict):
     type: str
     commandId: str
     threadId: NotRequired[str]
+    toolPolicy: NotRequired[HarnessKitToolPolicy | None]
 
 
 class HarnessKitCommandReceipt(TypedDict):

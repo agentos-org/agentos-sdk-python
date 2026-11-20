@@ -12,9 +12,8 @@ The Python import package remains `agentos_sdk`.
 ```bash
 .venv/bin/python -m pytest -q
 .venv/bin/ruff check .
-rm -rf dist
-.venv/bin/python -m build
-.venv/bin/python -m twine check dist/*
+.venv/bin/python -m build --no-isolation --outdir dist/1.1.1
+.venv/bin/python -m twine check dist/1.1.1/*
 ```
 
 ## TestPyPI
@@ -22,7 +21,7 @@ rm -rf dist
 Upload to TestPyPI first:
 
 ```bash
-.venv/bin/python -m twine upload --repository testpypi dist/*
+.venv/bin/python -m twine upload --repository testpypi dist/1.1.1/*
 ```
 
 Install from TestPyPI in a clean environment:
@@ -32,7 +31,7 @@ python3 -m venv /tmp/agentos-sdk-python-test
 /tmp/agentos-sdk-python-test/bin/python -m pip install \
   --index-url https://test.pypi.org/simple/ \
   --extra-index-url https://pypi.org/simple/ \
-  agentos-sdk-python
+  agentos-sdk-python==1.1.1
 /tmp/agentos-sdk-python-test/bin/python -c "from agentos_sdk import AgentOSSDK; print(AgentOSSDK)"
 ```
 
@@ -41,14 +40,14 @@ python3 -m venv /tmp/agentos-sdk-python-test
 Upload to PyPI:
 
 ```bash
-.venv/bin/python -m twine upload dist/*
+.venv/bin/python -m twine upload dist/1.1.1/*
 ```
 
 Tag the released commit:
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.1.1
+git push github v1.1.1
 ```
 
 ## Authentication

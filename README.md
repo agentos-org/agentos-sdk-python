@@ -554,12 +554,10 @@ optional `server` identity uses `namespace`, `name`, and `version`;
 
 ## HarnessKit
 
-HarnessKit forwards requests through the Gateway to the Harness runtime selected
-for the currently registered AppKit bundle. Register the app with
-`sdk.agentos.register_bundle()` first. An installable process App must declare
-`harnessKit` to receive a Harness runtime; the built-in Harness App uses the
-host's default runtime. All `sdk.harnesskit` methods use the active AppKit token
-and retry once after an authentication failure.
+HarnessKit forwards requests through the Gateway to the shared host runtime.
+Register the app with `sdk.agentos.register_bundle()` first. The Gateway scopes
+external Apps' threads, runs and events by their bundle ID. All `sdk.harnesskit`
+methods use the active AppKit token and retry once after an authentication failure.
 
 | Method | Parameters | Description |
 | --- | --- | --- |
@@ -567,6 +565,7 @@ and retry once after an authentication failure.
 | `get_runtime()` / `switch_engine(engine=...)` | `engine` | Reads the runtime engine or requests an engine switch. |
 | `list_threads()` / `get_thread(thread_id=...)` | `thread_id` | Lists durable threads or reads one thread snapshot. |
 | `rename_thread(thread_id=..., title=...)` / `delete_thread(thread_id=...)` | `thread_id`, `title` | Updates a thread title or deletes an idle thread. |
+| `register_private_tools(thread_id=..., registration=...)` | `thread_id`, `HarnessKitPrivateToolsRegistration` | Registers or replaces a local App's OpenTool callbacks for a thread. |
 | `start_run(thread_id=..., request=...)` | `thread_id`, run request | Starts a Harness run and returns its `runId`. |
 | `submit_command(thread_id=..., command=...)` | `thread_id`, command | Submits work or control commands; rejected commands return their receipt. |
 | `events(thread_id=..., after_sequence=0, run_id=None)` | `thread_id`, `after_sequence`, `run_id` | Opens a resumable SSE stream of typed events. |
@@ -632,10 +631,10 @@ through untouched; the exported `HarnessKit*` `TypedDict`s (for example
 - A command the Harness rejects comes back as HTTP `400` with a receipt body.
   `submit_command()` returns that receipt (`status == "rejected"`) instead of
   raising; every other error raises `ApiError`.
-- Runtime controls (`get_runtime()`, `switch_engine()`) and
-  `get_operational_snapshot()` are reserved for the built-in Harness App; other
-  Apps get an `ApiError` with status `403`. `get_operational_snapshot()` also
-  answers `501` when the configured engine does not expose the optional reader.
+- `switch_engine()` and `get_operational_snapshot()` are reserved for the
+  built-in Harness App. Other Apps receive an `ApiError` with status `403`.
+  `get_operational_snapshot()` also answers `501` when the configured engine
+  does not expose the optional reader.
 - Thread and run IDs are percent-encoded. Empty IDs and `.` / `..` raise
   `ValueError` before any request is sent.
 - `request()` and `request_stream()` accept paths relative to the Harness API
@@ -643,6 +642,70 @@ through untouched; the exported `HarnessKit*` `TypedDict`s (for example
   segments, and malformed URL encoding raise `ValueError`, and any
   caller-supplied `authorization` header is replaced by the AppKit token. A query
   string in `path` is kept; keys in `query` override the same keys there.
+
+### Register private App tools
+
+An external App can register OpenTool functions for its own thread over a direct
+local connection to the Gateway. Start the App's HTTP callback service first and
+use its UUID-shaped callback token in the registration. The callback token is
+separate from the AppKit token used to authenticate the Gateway request.
+
+```python
+import uuid
+
+from agentos_sdk import AgentOSSDK
+
+
+async def run_with_app_tools(callback_token: str):
+    async with AgentOSSDK(base_url="http://127.0.0.1:8888") as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
+        binding = await sdk.harnesskit.register_private_tools(
+            thread_id="research-thread",
+            registration={
+                "endpoint": "http://127.0.0.1:8123/",
+                "token": callback_token,
+                "specification": {
+                    "opentool": "1.0.0",
+                    "info": {"title": "App tools", "version": "1.0.0"},
+                    "functions": [{
+                        "name": "list_assets",
+                        "description": "List the app assets",
+                        "parameters": [],
+                        "return": {"name": "result", "schema": {"type": "object"}},
+                    }],
+                },
+            },
+        )
+        return await sdk.harnesskit.start_run(
+            thread_id="research-thread",
+            request={
+                "requestId": str(uuid.uuid4()),
+                "goal": "List the app assets",
+                "llmConfig": {"model": "your-model"},
+                "toolPolicy": {"allowedToolIds": [binding["toolId"]]},
+            },
+        )
+```
+
+The endpoint must be an `http://127.0.0.1:<port>/` root URL. The callback
+service must accept `Authorization: Bearer <token>` and provide these routes.
+
+- `GET /private-tools/opentool/version` returns HTTP `200` for health checks.
+- `POST /private-tools/opentool/call` accepts JSON with `jsonrpc: "2.0.0"`,
+  `id`, `method` and `params`. Return HTTP `200` with the same `jsonrpc` and
+  `id`, plus a `result` or `error`.
+- `POST /private-tools/opentool/streamCall` serves streaming functions as SSE
+  data events with the same JSON response format, followed by a `DONE` event.
+
+The returned `toolId` identifies the thread's registered tools. Add it to
+`toolPolicy.allowedToolIds` when using an allow-list. Omitting the allow-list or
+setting it to `None` leaves tools unrestricted, while an empty list allows no
+tools. A new registration replaces the thread's existing binding. Bindings are
+removed when the thread is deleted or the callback repeatedly fails health
+checks. Register again after a Harness restart or when a binding is removed.
+The Gateway rejects remote registrations and registrations from the built-in
+Harness App with HTTP `403` and `harness_host_access_forbidden`. That error does
+not trigger an AppKit token refresh.
 
 ## NotifyKit
 
