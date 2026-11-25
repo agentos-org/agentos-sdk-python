@@ -1,7 +1,16 @@
 # Changelog
 
-## 1.1.2
+## 2.0.0
 
+- **Breaking:** Nearby discovery is device-level. Removed `register` and
+  `unregister` from `DiscoveryKitClient` and the authenticated
+  `sdk.discoverykit` facade. Apps can query nearby devices and the current
+  device, and watch discovery events without registering.
+- **Breaking:** Incoming nearby transfers are handled by the receiving device's
+  built-in UI. Removed `respond`, `receive_stream`, `set_policy`, `get_policy`,
+  `get_history`, `delete_history`, and `clear_history` from `TransferKitClient`
+  and the authenticated `sdk.transferkit` facade, including their camelCase
+  aliases. Apps can send files and track or cancel their own transfers.
 - **Breaking:** Model info now takes the billing fields of the AgentOS server's
   model list as they are: `billingType` (`ModelBillingType`: `"free"`,
   `"in plan"`, `"pay as you go"` or `"benefit card"`), `cardName` (the benefit
