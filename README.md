@@ -499,25 +499,28 @@ async with AgentOSSDK() as sdk:
 
 ## DiscoveryKit
 
+Device-level discovery of nearby AgentOS devices. Apps can query nearby devices
+and the current device's info; they are never advertised to other devices.
+
 ```python
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
-
-    await sdk.discoverykit.register({"receivePolicy": "autoAccept"})
 
     peers = await sdk.discoverykit.get_peers()
     print(peers)
 
     self_info = await sdk.discoverykit.get_self()
-    print(self_info["deviceName"], self_info["registered"])
+    print(self_info["deviceName"], self_info["nearbyTransferEnabled"])
 
     async for event in sdk.discoverykit.stream_peers():
         print(event["type"], event["device"]["name"])
-
-    await sdk.discoverykit.unregister()
 ```
 
 ## TransferKit
+
+Sends files to a nearby AgentOS device. The receiving device handles the
+incoming files in its built-in nearby transfer UI. Apps can send files and track
+or cancel their own transfers.
 
 ```python
 async with AgentOSSDK() as sdk:
@@ -539,12 +542,6 @@ async with AgentOSSDK() as sdk:
         transfer_id=session["transferId"]
     ):
         print(progress["progress"])
-
-    await sdk.transferkit.set_policy(request={"policy": "autoAccept"})
-    policy = await sdk.transferkit.get_policy()
-
-    history = await sdk.transferkit.get_history()
-    await sdk.transferkit.clear_history()
 ```
 
 `list_tool()` is typed as `list[ToolDto]` and exposes daemon 0.5 metadata. Its

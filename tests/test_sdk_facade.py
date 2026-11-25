@@ -619,3 +619,56 @@ def test_modelkit_module_app_model_camel_case_aliases():
         ("toggle_app_model", "toggleAppModel"),
     ]:
         assert getattr(ModelKitModule, camel) is getattr(ModelKitModule, snake)
+
+
+def test_nearby_modules_expose_device_level_operations_only():
+    from agentos_sdk.sdk import DiscoveryKitModule, TransferKitModule
+
+    def public(cls):
+        return {name for name in dir(cls) if not name.startswith("_")}
+
+    assert public(DiscoveryKitModule) == {
+        "get_peers",
+        "getPeers",
+        "stream_peers",
+        "streamPeers",
+        "get_self",
+        "getSelf",
+    }
+    assert public(TransferKitModule) == {
+        "send",
+        "list_transfers",
+        "listTransfers",
+        "get_status",
+        "getStatus",
+        "stream_progress",
+        "streamProgress",
+        "cancel",
+    }
+
+
+@pytest.mark.asyncio
+async def test_transferkit_send_posts_device_level_request():
+    state = {"body": None}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/appkit/register":
+            return httpx.Response(200, json={"token": "token-1"})
+        if request.url.path == "/transferkit/send":
+            state["body"] = json.loads(request.read())
+            assert request.headers["authorization"] == "Bearer token-1"
+            return httpx.Response(200, json={"transferId": "tf-1", "state": "preparing"})
+        raise AssertionError(f"Unhandled {request.method} {request.url.path}")
+
+    request = {
+        "targetDeviceId": "peer-1",
+        "files": [{"fileName": "a.txt", "size": 1, "filePath": "/tmp/a.txt"}],
+    }
+    async with AgentOSSDK(
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ) as sdk:
+        await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
+        session = await sdk.transferkit.send(request=request)
+
+    assert session["transferId"] == "tf-1"
+    assert state["body"] == request

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncGenerator, Mapping
+from typing import Any, AsyncGenerator
 
 from agentos_sdk.transport import ApiClient, iter_sse
 
@@ -31,24 +31,6 @@ class DiscoveryKitClient:
         return await self.api_client.request(
             "/discoverykit/self",
             headers=_auth(bearer_token),
-        )
-
-    async def register(
-        self, bearer_token: str, request: Mapping[str, Any] | None = None
-    ) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/discoverykit/register",
-            method="POST",
-            headers=_auth(bearer_token),
-            data=dict(request) if request else {},
-        )
-
-    async def unregister(self, bearer_token: str) -> dict[str, Any]:
-        return await self.api_client.request(
-            "/discoverykit/unregister",
-            method="POST",
-            headers=_auth(bearer_token),
-            data={},
         )
 
     getPeers = get_peers

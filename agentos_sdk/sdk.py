@@ -843,16 +843,6 @@ class DiscoveryKitModule:
             lambda token: self._sdk.discoveryKit.get_self(token)
         )
 
-    async def register(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.discoveryKit.register(token, request)
-        )
-
-    async def unregister(self) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.discoveryKit.unregister(token)
-        )
-
     getPeers = get_peers
     streamPeers = stream_peers
     getSelf = get_self
@@ -889,68 +879,9 @@ class TransferKitModule:
             lambda token: self._sdk.transferKit.cancel(token, transfer_id)
         )
 
-    async def respond(
-        self, *, transfer_id: str, request: Mapping[str, Any]
-    ) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.respond(token, transfer_id, request)
-        )
-
-    async def receive_stream(self) -> AsyncGenerator[dict[str, Any], None]:
-        context = await self._sdk._require_auth_context()
-        async for event in self._sdk.transferKit.receive_stream(context.token):
-            yield event
-
-    async def set_policy(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.set_policy(token, request)
-        )
-
-    async def get_policy(self) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.get_policy(token)
-        )
-
-    async def get_history(
-        self, *, device_id: str | None = None, user_id: str | None = None
-    ) -> list[dict[str, Any]]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.get_history(
-                token, device_id=device_id, user_id=user_id
-            )
-        )
-
-    async def delete_history(
-        self,
-        *,
-        record_id: str,
-        device_id: str | None = None,
-        user_id: str | None = None,
-    ) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.delete_history(
-                token, record_id, device_id=device_id, user_id=user_id
-            )
-        )
-
-    async def clear_history(
-        self, *, device_id: str | None = None, user_id: str | None = None
-    ) -> dict[str, Any]:
-        return await self._sdk._with_app_auth_retry(
-            lambda token: self._sdk.transferKit.clear_history(
-                token, device_id=device_id, user_id=user_id
-            )
-        )
-
     listTransfers = list_transfers
     getStatus = get_status
     streamProgress = stream_progress
-    receiveStream = receive_stream
-    setPolicy = set_policy
-    getPolicy = get_policy
-    getHistory = get_history
-    deleteHistory = delete_history
-    clearHistory = clear_history
 
 
 class HarnessKitModule:

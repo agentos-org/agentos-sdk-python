@@ -480,25 +480,26 @@ async with AgentOSSDK() as sdk:
 
 ## DiscoveryKit
 
+附近 AgentOS 设备的设备级发现。App 可以查询附近设备和本机设备信息，不会被广播给其他设备。
+
 ```python
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
-
-    await sdk.discoverykit.register({"receivePolicy": "autoAccept"})
 
     peers = await sdk.discoverykit.get_peers()
     print(peers)
 
     self_info = await sdk.discoverykit.get_self()
-    print(self_info["deviceName"], self_info["registered"])
+    print(self_info["deviceName"], self_info["nearbyTransferEnabled"])
 
     async for event in sdk.discoverykit.stream_peers():
         print(event["type"], event["device"]["name"])
-
-    await sdk.discoverykit.unregister()
 ```
 
 ## TransferKit
+
+向附近的 AgentOS 设备发送文件，接收设备在其内置的附近传输界面中处理收到的文件。
+App 可以发送文件，并跟踪或取消自己发起的传输。
 
 ```python
 async with AgentOSSDK() as sdk:
@@ -520,12 +521,6 @@ async with AgentOSSDK() as sdk:
         transfer_id=session["transferId"]
     ):
         print(progress["progress"])
-
-    await sdk.transferkit.set_policy(request={"policy": "autoAccept"})
-    policy = await sdk.transferkit.get_policy()
-
-    history = await sdk.transferkit.get_history()
-    await sdk.transferkit.clear_history()
 ```
 
 `list_tool()` 的返回类型为 `list[ToolDto]`，并暴露 daemon 0.5 元数据。可选
