@@ -227,7 +227,7 @@ async with AgentOSSDK() as sdk:
 | `source` | 含义 | 建议分组 |
 | --- | --- | --- |
 | `"local"` | 在本机运行 | 本地模型 |
-| `"platform"` | AgentOS 平台提供的远端模型 | 平台模型，另为每张权益卡单独分组 `远端 · 系统 · {benefitCardName}`（见下） |
+| `"platform"` | AgentOS 平台提供的远端模型 | 平台模型，另为每张权益卡单独分组 `远端 · 系统 · {cardName}`（见下） |
 | `"custom"` | 用户自行配置的远端模型 | 自定义模型 |
 | `"app"` | 第三方 app 注册的模型 | `App · {appName}`（每个 app 一组） |
 
@@ -245,20 +245,21 @@ app 模型还会带有 `appBundleId` 与 `appName`（app 的可读名称，用�
 `appName` 仅在网关返回时才有值，缺失时请回退到 `appBundleId`）。对于尚未提供
 `source` 的旧网关，或 `source` 为未知值时，会按网关的规则由旧布尔字段推导。
 
-由权益卡提供的模型仍保持 `source` 为 `"platform"` 与原样的 `name` / `alias`，并额外带有
-`isBenefitCard`、`benefitCardId` 与 `benefitCardName`（`benefitCardName` 仅在网关返回时才有值，
-缺失时请回退到 `benefitCardId`）。同一个模型可能在套餐和每张权益卡下各出现一次，请用 `id`
-或权益卡字段区分，并让每张权益卡各自成组：
+平台模型还带有 AgentOS 服务端模型列表里的计费字段，名称与取值都与服务端一致：`billingType`
+（`"free"`、`"in plan"`、`"pay as you go"` 或 `"benefit card"`）、`cardName`（权益卡名称，仅
+`"benefit card"` 带有）以及 `planNameZh` / `planNameEn`（套餐名称，仅 `"free"` 与 `"in plan"` 带有）。
+未知时，以及本地、自定义和 App 模型，均不包含这些键。
+
+由权益卡提供的模型仍保持 `source` 为 `"platform"` 与原样的 `name` / `alias`。同一个模型可能在套餐
+和每张权益卡下各出现一次，请用 `id`、`billingType` 或 `cardName` 区分。`cardName` 是权益卡的唯一标识：
+请让每张权益卡按其名称各自成组，并为每种计费类型加一个小标识：
 
 ```python
 def system_group_title(model: dict) -> str:
-    if model.get("isBenefitCard"):
-        return f"远端 · 系统 · {model.get('benefitCardName') or model.get('benefitCardId')}"
+    if model.get("billingType") == "benefit card":
+        return f"远端 · 系统 · {model.get('cardName') or '权益卡'}"
     return "远端 · 系统"
 ```
-
-非权益卡的系统模型还会带有 `billingType`（`"free"`、`"plan"` 或 `"payAsYouGo"`；未知时以及其他模型均不包含该键），
-选择器可以为每种类型加一个小标识。
 
 模型字典还会带有 `contextWindowSize` 与 `maxOutputTokens`（模型单次响应最多可生成的
 token 数）；`maxOutputTokens` 仅在网关返回时才存在。只有 chat 模型才会返回

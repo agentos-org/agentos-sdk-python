@@ -97,8 +97,8 @@ def normalize_agent_event_name(event_type: str) -> str:
 MODEL_TASKS = {"chat", "embedding", "asr", "tts", "decision"}
 MODALITIES = {"text", "image", "audio", "video", "decisions"}
 MODEL_SOURCES = {"local", "platform", "custom", "app"}
-# Wire values of ``billingType``, keyed by their lower-case form so parsing is case-insensitive.
-MODEL_BILLING_TYPES = {"free": "free", "plan": "plan", "payasyougo": "payAsYouGo"}
+# Wire values of ``billingType`` (the same as the AgentOS server's model list); parsing is case-insensitive.
+MODEL_BILLING_TYPES = {"free", "in plan", "pay as you go", "benefit card"}
 
 
 def _model_task(value: Any) -> str:
@@ -166,19 +166,15 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
     app_name = str(item["appName"]).strip() if item.get("appName") is not None else ""
     if app_name:
         result["appName"] = app_name
-    # Benefit card models keep source "platform" and are flagged by isBenefitCard;
-    # the card fields are only present when set, blank values are dropped.
-    if item.get("isBenefitCard") is True:
-        result["isBenefitCard"] = True
-    for key in ("benefitCardId", "benefitCardName"):
+    # The billing fields are the server's own: only system models carry them, and missing, blank and
+    # unknown values are dropped. Benefit card models keep source "platform"; ``cardName`` names the card.
+    billing_type = str(item.get("billingType") or "").strip().lower()
+    if billing_type in MODEL_BILLING_TYPES:
+        result["billingType"] = billing_type
+    for key in ("cardName", "planNameZh", "planNameEn"):
         value = str(item[key]).strip() if item.get(key) is not None else ""
         if value:
             result[key] = value
-    # Only system models that are not benefit card models carry a billing type; missing,
-    # blank and unknown values are dropped.
-    billing_type = MODEL_BILLING_TYPES.get(str(item.get("billingType") or "").strip().lower())
-    if billing_type:
-        result["billingType"] = billing_type
     return result
 
 

@@ -189,21 +189,23 @@ async def test_list_models_reports_benefit_card_models_next_to_plan_models():
             200,
             json=[
                 {
-                    "id": "subscription:deepseek-v4-flash",
+                    "id": "plan-binding",
                     "name": "deepseek-v4-flash",
                     "task": "chat",
                     "isRemote": True,
                     "source": "platform",
+                    "billingType": "in plan",
+                    "planNameZh": " 专业版 ",
+                    "planNameEn": "Pro",
                 },
                 {
-                    "id": "bc_7",
+                    "id": "card-binding",
                     "name": "deepseek-v4-flash",
                     "task": "chat",
                     "isRemote": True,
                     "source": "platform",
-                    "isBenefitCard": True,
-                    "benefitCardId": "card-1",
-                    "benefitCardName": "Spring card",
+                    "billingType": "benefit card",
+                    "cardName": "Spring card",
                 },
             ],
         )
@@ -212,10 +214,39 @@ async def test_list_models_reports_benefit_card_models_next_to_plan_models():
 
     assert [m["source"] for m in models] == ["platform", "platform"]
     assert models[0]["name"] == models[1]["name"]
-    assert "isBenefitCard" not in models[0]
-    assert models[1]["isBenefitCard"] is True
-    assert models[1]["benefitCardId"] == "card-1"
-    assert models[1]["benefitCardName"] == "Spring card"
+    assert models[0]["billingType"] == "in plan"
+    assert models[0]["planNameZh"] == "专业版"
+    assert models[0]["planNameEn"] == "Pro"
+    assert "cardName" not in models[0]
+    assert models[1]["billingType"] == "benefit card"
+    assert models[1]["cardName"] == "Spring card"
+    assert "planNameZh" not in models[1]
+    assert "planNameEn" not in models[1]
+
+
+@pytest.mark.asyncio
+async def test_list_models_ignores_the_retired_flat_benefit_card_fields():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "bc_7",
+                    "name": "m",
+                    "task": "chat",
+                    "isRemote": True,
+                    "source": "platform",
+                    "isBenefitCard": True,
+                    "benefitCardId": "card-1",
+                    "benefitCardName": "Spring card",
+                }
+            ],
+        )
+
+    models = await _modelkit(handler).list_models()
+
+    for key in ("isBenefitCard", "benefitCardId", "benefitCardName", "billingType", "cardName"):
+        assert key not in models[0], key
 
 
 @pytest.mark.asyncio
@@ -226,20 +257,34 @@ async def test_list_models_reports_the_billing_type_of_system_models():
         return httpx.Response(
             200,
             json=[
-                {"id": "subscription:a", "name": "a", **platform, "billingType": "free"},
-                {"id": "subscription:b", "name": "b", **platform, "billingType": "plan"},
-                {"id": "bc_9", "name": "c", **platform, "billingType": " PayAsYouGo "},
-                # No field (benefit card, local, custom, old gateway), blank and unknown values.
-                {"id": "bc_7", "name": "d", **platform, "isBenefitCard": True},
-                {"id": "blank", "name": "e", **platform, "billingType": "  "},
-                {"id": "unknown", "name": "f", **platform, "billingType": "subscription"},
+                {"id": "a", "name": "a", **platform, "billingType": "free"},
+                {"id": "b", "name": "b", **platform, "billingType": "in plan"},
+                {"id": "c", "name": "c", **platform, "billingType": " Pay As You Go "},
+                {"id": "d", "name": "d", **platform, "billingType": "benefit card"},
+                # No field (local, custom, open-source server), blank and unknown values.
+                {"id": "missing", "name": "missing", **platform},
+                {"id": "blank", "name": "blank", **platform, "billingType": "  "},
+                # The retired values of earlier gateways are not understood.
+                {"id": "retired-plan", "name": "retired-plan", **platform, "billingType": "plan"},
+                {
+                    "id": "retired-payg",
+                    "name": "retired-payg",
+                    **platform,
+                    "billingType": "payAsYouGo",
+                },
+                {"id": "unknown", "name": "unknown", **platform, "billingType": "subscription"},
             ],
         )
 
     models = await _modelkit(handler).list_models()
 
-    assert [m["billingType"] for m in models[:3]] == ["free", "plan", "payAsYouGo"]
-    for model in models[3:]:
+    assert [m["billingType"] for m in models[:4]] == [
+        "free",
+        "in plan",
+        "pay as you go",
+        "benefit card",
+    ]
+    for model in models[4:]:
         assert "billingType" not in model, model["id"]
 
 

@@ -201,46 +201,78 @@ def test_model_info_reports_app_name_only_when_non_blank():
         assert "appName" not in model
 
 
-def test_model_info_reports_benefit_card_fields_only_for_card_models():
-    plan = normalize_model_info(
-        {"id": "subscription:m", "name": "m", "isRemote": True, "source": "platform"}
+def test_model_info_reports_billing_fields_of_the_server_model_list():
+    plain = normalize_model_info(
+        {"id": "m", "name": "m", "isRemote": True, "source": "platform"}
     )
-    card = normalize_model_info(
+    plan = normalize_model_info(
         {
-            "id": "bc_7",
+            "id": "plan-binding",
             "name": "m",
             "isRemote": True,
             "source": "platform",
-            "isBenefitCard": True,
-            "benefitCardId": "card-1",
-            "benefitCardName": " Spring card ",
+            "billingType": "In Plan",
+            "planNameZh": " 专业版 ",
+            "planNameEn": "Pro",
+            "cardName": "  ",
         }
     )
-    blank_name = normalize_model_info(
+    card = normalize_model_info(
         {
-            "id": "bc_8",
+            "id": "card-binding",
+            "name": "m",
             "isRemote": True,
             "source": "platform",
-            "isBenefitCard": True,
-            "benefitCardId": "card-2",
-            "benefitCardName": "   ",
+            "billingType": "benefit card",
+            "cardName": " Spring card ",
+        }
+    )
+    nameless_card = normalize_model_info(
+        {
+            "id": "nameless-card-binding",
+            "isRemote": True,
+            "source": "platform",
+            "billingType": "benefit card",
+            "cardName": "   ",
         }
     )
 
     # A card model keeps its platform source and plain name.
-    assert plan["source"] == card["source"] == blank_name["source"] == "platform"
+    assert plain["source"] == plan["source"] == card["source"] == "platform"
     assert card["name"] == plan["name"]
-    for key in ("isBenefitCard", "benefitCardId", "benefitCardName"):
-        assert key not in plan
+    for key in ("billingType", "cardName", "planNameZh", "planNameEn"):
+        assert key not in plain
 
-    assert card["isBenefitCard"] is True
-    assert card["benefitCardId"] == "card-1"
-    assert card["benefitCardName"] == "Spring card"
+    assert plan["billingType"] == "in plan"
+    assert plan["planNameZh"] == "专业版"
+    assert plan["planNameEn"] == "Pro"
+    # A blank card name is dropped.
+    assert "cardName" not in plan
 
-    # A blank card name is dropped; the card id stays available as a label.
-    assert blank_name["isBenefitCard"] is True
-    assert blank_name["benefitCardId"] == "card-2"
-    assert "benefitCardName" not in blank_name
+    assert card["billingType"] == "benefit card"
+    assert card["cardName"] == "Spring card"
+    assert "planNameZh" not in card
+    assert "planNameEn" not in card
+
+    assert nameless_card["billingType"] == "benefit card"
+    assert "cardName" not in nameless_card
+
+
+def test_model_info_drops_the_retired_billing_values_and_flat_card_fields():
+    for retired in ("plan", "payAsYouGo", "subscription", ""):
+        model = normalize_model_info(
+            {
+                "id": "m",
+                "isRemote": True,
+                "source": "platform",
+                "billingType": retired,
+                "isBenefitCard": True,
+                "benefitCardId": "card-1",
+                "benefitCardName": "Spring card",
+            }
+        )
+        for key in ("billingType", "isBenefitCard", "benefitCardId", "benefitCardName"):
+            assert key not in model, (retired, key)
 
 
 def test_app_model_normalization_keeps_gateway_generated_id():

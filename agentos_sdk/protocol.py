@@ -10,8 +10,8 @@ ModelTask = Literal["chat", "embedding", "asr", "tts", "decision"]
 Modality = Literal["text", "image", "audio", "video", "decisions"]
 # 模型互斥的来源，对应网关 ``/modelkit/models`` 的 ``source`` 字段。
 ModelSource = Literal["local", "platform", "custom", "app"]
-# 系统模型的计费类型，对应网关 ``/modelkit/models`` 的 ``billingType`` 字段。
-ModelBillingType = Literal["free", "plan", "payAsYouGo"]
+# 系统模型的计费类型，对应网关 ``/modelkit/models`` 的 ``billingType`` 字段，取值与服务端模型列表一致。
+ModelBillingType = Literal["free", "in plan", "pay as you go", "benefit card"]
 ToolContentState = Literal["unknown", "current", "updatePending", "broken"]
 OpenToolRegistrationStatusValue = Literal["running", "starting", "notFound"]
 HistoryTurnStatusValue = Literal["running", "done", "error", "stopped"]
