@@ -57,11 +57,12 @@ source: ModelSource = "app"
 invalid_source: ModelSource = "system"  # type: ignore[assignment]
 
 # The gateway generates the model id; it is not part of the registration.
-registration: AppModelRegistration = {"name": "router"}
-invalid_registration: AppModelRegistration = {"name": "router", "id": "router"}  # type: ignore[typeddict-unknown-key]
+registration: AppModelRegistration = {"name": "router", "endpointProtocol": "/v1/chat/completions", "baseUrl": "http://localhost:9000"}
+invalid_registration: AppModelRegistration = {"name": "router", "endpointProtocol": "/v1/chat/completions", "baseUrl": "http://localhost:9000", "id": "router"}  # type: ignore[typeddict-unknown-key]
 full_registration: AppModelRegistration = {
     "name": "router",
     "task": "decision",
+    "endpointProtocol": "/v1/systemone",
     "baseUrl": "http://127.0.0.1:9000",
     "apiKey": "secret",
     "capabilities": {"reasoning": False},

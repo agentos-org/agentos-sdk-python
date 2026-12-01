@@ -266,7 +266,7 @@ token 数）；`maxOutputTokens` 仅在网关返回时才存在。只有 chat �
 `maxOutputTokens`（embedding、ASR、TTS、decision 模型不生成文本，不包含该键）；返回了
 `contextWindowSize` 的 chat 模型一定会返回 `maxOutputTokens`，模型自身没有该值时与
 `contextWindowSize` 相同。App 注册模型时可同时设置两者
-（`register_app_model(request={"name": ..., "contextWindowSize": 32768,
+（`register_app_model(request={"name": ..., "baseUrl": ..., "endpointProtocol": ..., "contextWindowSize": 32768,
 "maxOutputTokens": 4096})`）；app 模型记录会原样返回，`update_app_model` 也可以修改。
 
 ModelKit 还支持：
@@ -342,11 +342,12 @@ App 可以把自己的模型注册到网关。注册后的模型会出现在 `li
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
 
-    # 注册（或替换）模型，只有 "name" 必填。
+    # 注册（或替换）模型，必填字段为 `name`、`baseUrl` 和 `endpointProtocol`。
     result = await sdk.modelkit.register_app_model(
         request={
             "name": "my-router",
             "task": "decision",
+            "endpointProtocol": "/v1/systemone",
             "baseUrl": "http://127.0.0.1:9000",
             "apiKey": "upstream-secret",  # 由服务端保存，不会再返回
         }

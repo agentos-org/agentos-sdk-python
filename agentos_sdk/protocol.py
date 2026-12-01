@@ -6,7 +6,7 @@ from typing_extensions import NotRequired
 
 JsonMap = dict[str, Any]
 ContentType = Literal["text", "imageUrl"]
-ModelTask = Literal["chat", "embedding", "asr", "tts", "decision"]
+ModelTask = Literal["chat", "embedding", "asr", "tts", "decision", "image", "video", "music"]
 Modality = Literal["text", "image", "audio", "video", "decisions"]
 # 模型互斥的来源，对应网关 ``/modelkit/models`` 的 ``source`` 字段。
 ModelSource = Literal["local", "platform", "custom", "app"]
@@ -321,6 +321,7 @@ class AppModel(TypedDict):
     alias: str
     description: str
     task: ModelTask
+    endpointProtocol: NotRequired[str]
     provider: str
     input: list[Modality]
     output: list[Modality]
@@ -338,7 +339,7 @@ class AppModel(TypedDict):
 class AppModelRegistration(TypedDict):
     """Request body of ``register_app_model``.
 
-    Only ``name`` is required; unset fields are omitted so the server applies
+    ``name``, ``endpointProtocol`` and ``baseUrl`` are required; unset fields are omitted so the server applies
     its own defaults. The model id is not part of the request: the gateway
     generates it and returns it in ``AppModelWriteResult.id``.
 
@@ -351,11 +352,13 @@ class AppModelRegistration(TypedDict):
     alias: NotRequired[str]
     description: NotRequired[str]
     task: NotRequired[ModelTask]
+    endpointProtocol: str
+    adapterSettings: NotRequired[JsonMap]
     provider: NotRequired[str]
     input: NotRequired[list[Modality]]
     output: NotRequired[list[Modality]]
     capabilities: NotRequired[dict[str, bool]]
-    baseUrl: NotRequired[str]
+    baseUrl: str
     apiKey: NotRequired[str]
     contextWindowSize: NotRequired[int]
     # Maximum number of tokens the model can generate in one response.
@@ -367,8 +370,7 @@ class AppModelRegistration(TypedDict):
 class AppModelUpdate(TypedDict, total=False):
     """Request body of ``update_app_model`` (partial update).
 
-    Unset fields are left unchanged. ``apiKey`` is overwritten only when
-    non-empty. When ``task`` changes, input/output/capabilities that are not
+    Changing provider or origin clears the saved key unless a new one is supplied. When ``task`` changes, input/output/capabilities that are not
     provided are reset to the new task's defaults. The owning ``appBundleId``
     cannot be changed.
     """
@@ -377,6 +379,8 @@ class AppModelUpdate(TypedDict, total=False):
     alias: str
     description: str
     task: ModelTask
+    endpointProtocol: str
+    adapterSettings: JsonMap
     provider: str
     input: list[Modality]
     output: list[Modality]

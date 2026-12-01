@@ -10,6 +10,7 @@ from agentos_sdk.normalizers import (
     normalize_model_info,
     serialize_chat_request,
 )
+from agentos_sdk.protocol import AppModelRegistration, AppModelUpdate
 from agentos_sdk.transport import ApiClient, iter_sse
 
 
@@ -163,7 +164,7 @@ class ModelKitClient:
         return [normalize_app_model(item) for item in data]
 
     async def register_app_model(
-        self, bearer_token: str, request: Mapping[str, Any]
+        self, bearer_token: str, request: AppModelRegistration
     ) -> dict[str, Any]:
         """Register (or replace) an app model (``POST /modelkit/app-models``).
 
@@ -187,7 +188,7 @@ class ModelKitClient:
         )
 
     async def update_app_model(
-        self, bearer_token: str, model_id: str, request: Mapping[str, Any]
+        self, bearer_token: str, model_id: str, request: AppModelUpdate
     ) -> dict[str, Any]:
         """Partially update an owned app model (``PUT /modelkit/app-models/<id>``).
 

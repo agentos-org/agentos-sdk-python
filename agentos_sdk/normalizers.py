@@ -94,7 +94,7 @@ def normalize_agent_event_name(event_type: str) -> str:
     return event_type
 
 
-MODEL_TASKS = {"chat", "embedding", "asr", "tts", "decision"}
+MODEL_TASKS = {"chat", "embedding", "asr", "tts", "decision", "image", "video", "music"}
 MODALITIES = {"text", "image", "audio", "video", "decisions"}
 MODEL_SOURCES = {"local", "platform", "custom", "app"}
 # Wire values of ``billingType`` (the same as the AgentOS server's model list); parsing is case-insensitive.
@@ -175,6 +175,9 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
         value = str(item[key]).strip() if item.get(key) is not None else ""
         if value:
             result[key] = value
+    for key in ("endpointProtocol", "provider"):
+        if item.get(key):
+            result[key] = str(item[key])
     return result
 
 
@@ -205,6 +208,8 @@ def normalize_app_model(item: Mapping[str, Any]) -> dict[str, Any]:
         result["contextWindowSize"] = item["contextWindowSize"]
     if item.get("maxOutputTokens") is not None:
         result["maxOutputTokens"] = item["maxOutputTokens"]
+    if item.get("endpointProtocol"):
+        result["endpointProtocol"] = str(item["endpointProtocol"])
     return result
 
 

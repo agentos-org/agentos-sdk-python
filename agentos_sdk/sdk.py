@@ -33,6 +33,8 @@ from agentos_sdk.handlers import (
 from agentos_sdk.protocol import (
     AccessToken,
     AgentMessage,
+    AppModelRegistration,
+    AppModelUpdate,
     HarnessKitCommandReceipt,
     HarnessKitEngineId,
     HarnessKitEngineSwitchResult,
@@ -693,7 +695,7 @@ class ModelKitModule:
         """List models registered by apps. No app registration needed."""
         return await self._sdk.modelKit.list_app_models()
 
-    async def register_app_model(self, *, request: Mapping[str, Any]) -> dict[str, Any]:
+    async def register_app_model(self, *, request: AppModelRegistration) -> dict[str, Any]:
         """Register (or replace) a model owned by the current app.
 
         Requires ``register_bundle`` first; the app token is attached automatically.
@@ -703,7 +705,7 @@ class ModelKitModule:
         )
 
     async def update_app_model(
-        self, *, model_id: str, request: Mapping[str, Any]
+        self, *, model_id: str, request: AppModelUpdate
     ) -> dict[str, Any]:
         """Partially update a model owned by the current app."""
         return await self._sdk._with_app_auth_retry(
