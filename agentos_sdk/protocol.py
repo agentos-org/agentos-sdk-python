@@ -321,7 +321,7 @@ class AppModel(TypedDict):
     alias: str
     description: str
     task: ModelTask
-    endpointProtocol: NotRequired[str]
+    modelEndpoints: NotRequired[list[str]]
     provider: str
     input: list[Modality]
     output: list[Modality]
@@ -339,7 +339,7 @@ class AppModel(TypedDict):
 class AppModelRegistration(TypedDict):
     """Request body of ``register_app_model``.
 
-    ``name``, ``endpointProtocol`` and ``baseUrl`` are required; unset fields are omitted so the server applies
+    ``name``, ``modelEndpoints`` and ``baseUrl`` are required; unset fields are omitted so the server applies
     its own defaults. The model id is not part of the request: the gateway
     generates it and returns it in ``AppModelWriteResult.id``.
 
@@ -352,7 +352,7 @@ class AppModelRegistration(TypedDict):
     alias: NotRequired[str]
     description: NotRequired[str]
     task: NotRequired[ModelTask]
-    endpointProtocol: str
+    modelEndpoints: list[str]
     adapterSettings: NotRequired[JsonMap]
     provider: NotRequired[str]
     input: NotRequired[list[Modality]]
@@ -379,7 +379,7 @@ class AppModelUpdate(TypedDict, total=False):
     alias: str
     description: str
     task: ModelTask
-    endpointProtocol: str
+    modelEndpoints: list[str]
     adapterSettings: JsonMap
     provider: str
     input: list[Modality]

@@ -556,7 +556,7 @@ async def test_modelkit_app_model_facade_refreshes_token_after_401_and_retries_o
     ) as sdk:
         await sdk.agentos.register_bundle({"bundleId": "com.demo.app"})
         registered = await sdk.modelkit.register_app_model(
-            request={"name": "router", "baseUrl": "http://localhost:9000", "endpointProtocol": "/v1/chat/completions"}
+            request={"name": "router", "baseUrl": "http://localhost:9000", "modelEndpoints": ["/v1/chat/completions"]}
         )
         updated = await sdk.modelkit.update_app_model(
             model_id="6f78dcce6717", request={"name": "r2"}

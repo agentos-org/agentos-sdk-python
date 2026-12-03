@@ -427,11 +427,21 @@ async def test_list_app_models_is_public_and_normalizes_fields():
                     "appBundleId": "com.demo.app",
                     "appName": "Demo",
                 },
-                {"id": "b35bf2726675", "name": "chat", "task": "chat", "appBundleId": "com.demo.app"},
+                {
+                    "id": "b35bf2726675",
+                    "name": "chat",
+                    "task": "chat",
+                    "appBundleId": "com.demo.app",
+                    "modelEndpoints": ["/v1/chat/completions", "/v1/responses"],
+                    "endpointProtocol": "/v1/messages",
+                },
             ],
         )
 
     models = await _modelkit(handler).list_app_models()
+    assert models[1]["modelEndpoints"] == ["/v1/chat/completions", "/v1/responses"]
+    assert "endpointProtocol" not in models[1]
+
 
     assert len(seen) == 1
     assert seen[0].method == "GET"
@@ -444,7 +454,7 @@ async def test_list_app_models_is_public_and_normalizes_fields():
         "description": "routes requests",
         "task": "decision",
         "provider": "jev",
-        "endpointProtocol": "/v1/systemone",
+        "modelEndpoints": ["/v1/systemone"],
         "input": ["text"],
         "output": ["decisions"],
         "capabilities": {"stream": False, "tool_call": False, "reasoning": False},
@@ -482,7 +492,7 @@ async def test_app_model_write_calls_send_bearer_token_and_id_paths():
         {
             "name": "router",
             "task": "decision",
-            "endpointProtocol": "/v1/systemone",
+            "modelEndpoints": ["/v1/systemone"],
             "baseUrl": "http://127.0.0.1:9000",
             "apiKey": "secret",
             "contextWindowSize": 8192,
@@ -515,7 +525,7 @@ async def test_app_model_write_calls_send_bearer_token_and_id_paths():
     assert json.loads(seen[0].content.decode()) == {
         "name": "router",
         "task": "decision",
-        "endpointProtocol": "/v1/systemone",
+        "modelEndpoints": ["/v1/systemone"],
         "baseUrl": "http://127.0.0.1:9000",
         "apiKey": "secret",
         "contextWindowSize": 8192,
@@ -539,7 +549,7 @@ async def test_register_app_model_keeps_id_conflict_status():
         return httpx.Response(409, json=message)
 
     with pytest.raises(ApiError) as error:
-        await _modelkit(handler).register_app_model("token-1", {"name": "x", "baseUrl": "http://localhost:9000", "endpointProtocol": "/v1/chat/completions"})
+        await _modelkit(handler).register_app_model("token-1", {"name": "x", "baseUrl": "http://localhost:9000", "modelEndpoints": ["/v1/chat/completions"]})
 
     assert error.value.status == 409
     assert error.value.data == message

@@ -274,7 +274,7 @@ only present when the gateway reports it. Only chat models report
 text, so the key is absent for them); a chat model that reports
 `contextWindowSize` reports `maxOutputTokens` too, using the same number when it
 has no value of its own. Apps can set both when registering a model
-(`register_app_model(request={"name": ..., "baseUrl": ..., "endpointProtocol": ..., "contextWindowSize": 32768,
+(`register_app_model(request={"name": ..., "baseUrl": ..., "modelEndpoints": ..., "contextWindowSize": 32768,
 "maxOutputTokens": 4096})`); app model records report them back, and
 `update_app_model` can change them.
 
@@ -354,12 +354,12 @@ your model. A `name` is unique within your app; different apps may use the same
 async with AgentOSSDK() as sdk:
     await sdk.agentos.register_bundle({"bundleId": "com.example.app"})
 
-    # Register (or replace) a model. The required fields are `name`, `baseUrl` and `endpointProtocol`.
+    # Register (or replace) a model. The required fields are `name`, `baseUrl` and `modelEndpoints`.
     result = await sdk.modelkit.register_app_model(
         request={
             "name": "my-router",
             "task": "decision",
-            "endpointProtocol": "/v1/systemone",
+            "modelEndpoints": ["/v1/systemone"],
             "baseUrl": "http://127.0.0.1:9000",
             "apiKey": "upstream-secret",  # stored by the server, never returned
         }

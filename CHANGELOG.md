@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.0
+
+- **Breaking change.** `list_models()` and `list_app_models()` expose
+  `modelEndpoints`, a list of endpoint paths. The SDK converts a legacy
+  `endpointProtocol` response field to a single-item `modelEndpoints` list.
+- **Breaking change.** Pass a `modelEndpoints` list to `register_app_model()`.
+  Use the same field in `update_app_model()` when changing endpoints.
+
 ## 3.0.0
 
 - **Breaking change.** Include `baseUrl` and `endpointProtocol` alongside

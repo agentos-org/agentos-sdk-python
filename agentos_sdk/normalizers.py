@@ -175,9 +175,11 @@ def normalize_model_info(item: Mapping[str, Any]) -> dict[str, Any]:
         value = str(item[key]).strip() if item.get(key) is not None else ""
         if value:
             result[key] = value
-    for key in ("endpointProtocol", "provider"):
-        if item.get(key):
-            result[key] = str(item[key])
+    if item.get("provider"):
+        result["provider"] = str(item["provider"])
+    model_endpoints = _model_endpoints(item)
+    if model_endpoints is not None:
+        result["modelEndpoints"] = model_endpoints
     return result
 
 
@@ -208,9 +210,18 @@ def normalize_app_model(item: Mapping[str, Any]) -> dict[str, Any]:
         result["contextWindowSize"] = item["contextWindowSize"]
     if item.get("maxOutputTokens") is not None:
         result["maxOutputTokens"] = item["maxOutputTokens"]
-    if item.get("endpointProtocol"):
-        result["endpointProtocol"] = str(item["endpointProtocol"])
+    model_endpoints = _model_endpoints(item)
+    if model_endpoints is not None:
+        result["modelEndpoints"] = model_endpoints
     return result
+
+
+def _model_endpoints(item: Mapping[str, Any]) -> list[str] | None:
+    paths = item.get("modelEndpoints")
+    if isinstance(paths, list):
+        return list(dict.fromkeys(path.strip() for path in paths if isinstance(path, str) and path.strip()))
+    legacy = item.get("endpointProtocol")
+    return [legacy.strip()] if isinstance(legacy, str) and legacy.strip() else None
 
 
 def _modalities(value: Any) -> list[str]:
