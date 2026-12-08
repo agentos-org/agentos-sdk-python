@@ -52,6 +52,27 @@ class OpenToolServerDeclaration(TypedDict):
     name: str
 
 
+class AppOpenToolRpc(TypedDict):
+    protocol: Literal["opentool"]
+    version: Literal[2]
+    basePath: NotRequired[str]
+    discovery: NotRequired[Literal["runtime", "static"]]
+    systemMethods: NotRequired[list[str]]
+
+
+class AppOpenToolRegistration(TypedDict):
+    bundleId: str
+    name: str
+    version: str
+    port: int
+    callbackKey: str
+    rpc: AppOpenToolRpc
+
+
+class AppOpenToolRegistrationResult(TypedDict):
+    toolId: str
+
+
 class OpenToolResolvedServer(TypedDict):
     namespace: str
     name: str

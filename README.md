@@ -104,6 +104,24 @@ Registration statuses are `running`, `starting`, and `notFound`; only `running` 
 
 `on_call_app` / `onCallApp` were removed in 0.2.0. Use `on_app_event` / `onAppEvent`.
 
+## Register an app-owned OpenTool
+
+In the native Windows or macOS app, bind an HTTP/1.1 server to `127.0.0.1` on port `0` to obtain an available port. Register the bundle with the trusted loopback gateway and subscribe to AppKit SSE. Run this code on every `on_welcome`. Here, `listener` is the app's running HTTP server and `listener.port` is its assigned port.
+
+```python
+key = generate_open_tool_callback_key()
+listener.callback_key = key
+result = await sdk.agentos.register_open_tool({
+    "bundleId": welcome["bundleId"], "name": "Status", "version": "1.0.0",
+    "port": listener.port, "callbackKey": key,
+    "rpc": {"protocol": "opentool", "version": 2, "discovery": "runtime"},
+})
+```
+
+`sdk.agentos.register_open_tool` sends `POST /appkit/opentool/register` with the subscription's bearer and returns a `toolId`. Callers use the regular ToolKit methods once the function is authorized. The bundle's `opentoolServers` field still declares daemon-managed dependencies.
+
+For `HEAD /opentool/version`, read `X-AgentOS-Challenge`, compute `X-AgentOS-Proof` with `compute_open_tool_proof(key, challenge)`, and return HTTP 204 keeping the connection open. On that connection, require `Authorization: Bearer <callbackKey>` for `/version`, `/load`, `/call`, and `/streamCall` under `/opentool`. The HTTP server must accept chunked request bodies. Keep the key in memory and disable it on subscription close, app shutdown, or registration failure. Generate a fresh key and register again after reconnecting.
+
 ## AgentKit
 
 ```python

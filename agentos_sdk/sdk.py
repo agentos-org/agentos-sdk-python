@@ -35,6 +35,8 @@ from agentos_sdk.protocol import (
     AgentMessage,
     AppModelRegistration,
     AppModelUpdate,
+    AppOpenToolRegistration,
+    AppOpenToolRegistrationResult,
     HarnessKitCommandReceipt,
     HarnessKitEngineId,
     HarnessKitEngineSwitchResult,
@@ -122,6 +124,7 @@ class AgentOSSDK:
         await self.aclose()
 
     async def aclose(self) -> None:
+        self.agentos._subscriptions.clear()
         await self.api_client.aclose()
 
     async def dispose(self) -> None:
@@ -208,6 +211,7 @@ class AgentOSSDK:
 class AgentOSModule:
     def __init__(self, sdk: AgentOSSDK) -> None:
         self._sdk = sdk
+        self._subscriptions: dict[str, _AppAuthContext] = {}
 
     async def get_version(self) -> dict[str, Any]:
         return await self._sdk.systemKit.get_version()
@@ -221,19 +225,32 @@ class AgentOSModule:
     async def register_bundle(self, bundle: Mapping[str, Any]) -> AccessToken:
         return await self._sdk.register_bundle(bundle)
 
+    async def register_open_tool(
+        self, registration: AppOpenToolRegistration
+    ) -> AppOpenToolRegistrationResult:
+        context = self._subscriptions.get(registration["bundleId"])
+        if context is None:
+            raise RuntimeError("Register the OpenTool after the bundle's AppKit welcome")
+        return await self._sdk.appKit.register_open_tool(context.token, registration)
+
     async def subscribe(self, handler: AgentOSEventHandler) -> None:
         context = await self._sdk._require_auth_context()
         try:
-            async for event in self._sdk.appKit.subscribe(context.token):
-                data = json.loads(event.data)
-                if event.event == "welcome":
-                    await _call_handler(handler, "on_welcome", "onWelcome", data)
-                elif event.event == "appEvent":
-                    await _call_handler(handler, "on_app_event", "onAppEvent", data)
-                elif event.event == "error":
-                    raise RuntimeError(str(data.get("error", data)))
-                else:
-                    raise RuntimeError(f"Unknown AgentOS event: {event.event}")
+            try:
+                async for event in self._sdk.appKit.subscribe(context.token):
+                    data = json.loads(event.data)
+                    if event.event == "welcome":
+                        self._subscriptions[context.key.bundle_id] = context
+                        await _call_handler(handler, "on_welcome", "onWelcome", data)
+                    elif event.event == "appEvent":
+                        await _call_handler(handler, "on_app_event", "onAppEvent", data)
+                    elif event.event == "error":
+                        raise RuntimeError(str(data.get("error", data)))
+                    else:
+                        raise RuntimeError(f"Unknown AgentOS event: {event.event}")
+            finally:
+                if self._subscriptions.get(context.key.bundle_id) is context:
+                    del self._subscriptions[context.key.bundle_id]
             await _call_handler(handler, "on_done", "onDone")
         except Exception as error:
             await _call_handler(handler, "on_error", "onError", error)
@@ -242,6 +259,7 @@ class AgentOSModule:
     getRoot = get_root
     getReady = get_ready
     registerBundle = register_bundle
+    registerOpenTool = register_open_tool
 
 
 class CronKitModule:

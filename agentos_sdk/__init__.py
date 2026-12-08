@@ -5,6 +5,7 @@ from .handlers import (
     FunctionCallLifecycleError,
     ToolReturn,
 )
+from .open_tool_callback import compute_open_tool_proof, generate_open_tool_callback_key
 from .protocol import (
     AccessToken,
     AgentMessage,
@@ -17,6 +18,9 @@ from .protocol import (
     AppModelRegistration,
     AppModelUpdate,
     AppModelWriteResult,
+    AppOpenToolRegistration,
+    AppOpenToolRegistrationResult,
+    AppOpenToolRpc,
     DecisionAnswer,
     DecisionChoiceQuestion,
     DecisionNoulQuestion,
@@ -92,6 +96,9 @@ __all__ = [
     "AppModelRegistration",
     "AppModelUpdate",
     "AppModelWriteResult",
+    "AppOpenToolRegistration",
+    "AppOpenToolRegistrationResult",
+    "AppOpenToolRpc",
     "DecisionAnswer",
     "DecisionChoiceQuestion",
     "DecisionNoulQuestion",
@@ -150,4 +157,6 @@ __all__ = [
     "ToolServerDto",
     "ToolStream",
     "ToolStreamEvent",
+    "compute_open_tool_proof",
+    "generate_open_tool_callback_key",
 ]

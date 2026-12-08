@@ -104,6 +104,24 @@ async with AgentOSSDK() as sdk:
 
 0.2.0 已移除 `on_call_app` / `onCallApp`，请改用 `on_app_event` / `onAppEvent`。
 
+## 注册 App 自有的 OpenTool
+
+在 Windows 或 macOS 的原生 App 进程中，将 HTTP/1.1 服务绑定到 `127.0.0.1`，端口填 `0` 让系统分配。连接可信的本机 Gateway，注册 bundle 并订阅 AppKit SSE。在每次 `on_welcome` 回调中执行以下代码。`listener` 代表 App 已启动的 HTTP 服务，其 `port` 是实际监听端口。
+
+```python
+key = generate_open_tool_callback_key()
+listener.callback_key = key
+result = await sdk.agentos.register_open_tool({
+    "bundleId": welcome["bundleId"], "name": "Status", "version": "1.0.0",
+    "port": listener.port, "callbackKey": key,
+    "rpc": {"protocol": "opentool", "version": 2, "discovery": "runtime"},
+})
+```
+
+`sdk.agentos.register_open_tool` 用该订阅的 Bearer 调用 `POST /appkit/opentool/register`，成功返回 `toolId`。已有函数授权时，调用方可通过常规 ToolKit 接口使用它。`opentoolServers` 继续用于声明 Daemon 管理的依赖。
+
+在回调服务的 `HEAD /opentool/version` 中读取 `X-AgentOS-Challenge`，用 `compute_open_tool_proof(key, challenge)` 计算 `X-AgentOS-Proof`，返回 HTTP 204 并保持连接。后续同一连接上的 `/version`、`/load`、`/call`、`/streamCall`（均相对于 `/opentool`）必须验证 `Authorization: Bearer <callbackKey>`。HTTP 服务需要支持分块传输的请求体。订阅关闭、App 退出或注册失败时停用密钥。重连后生成新密钥并重新注册。密钥仅保存在内存中。
+
 ## AgentKit
 
 ```python

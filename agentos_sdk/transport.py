@@ -46,6 +46,7 @@ class ApiClient:
         query: Mapping[str, Any] | None = None,
         data: Any = None,
         headers: Mapping[str, str] | None = None,
+        allow_redirects: bool | None = None,
     ) -> Any:
         response = await self._client.request(
             method or ("GET" if data is None else "POST"),
@@ -53,7 +54,12 @@ class ApiClient:
             params=_request_params(query),
             json=data if data is not None else None,
             headers=dict(headers or {}),
+            follow_redirects=(
+                self._client.follow_redirects if allow_redirects is None else allow_redirects
+            ),
         )
+        if allow_redirects is False and response.is_redirect:
+            raise ApiError("Unexpected redirect", response.status_code, None)
         return self._parse_response(response)
 
     async def request_stream(
