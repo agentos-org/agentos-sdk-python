@@ -111,14 +111,14 @@ In the native Windows or macOS app, bind an HTTP/1.1 server to `127.0.0.1` on po
 ```python
 key = generate_open_tool_callback_key()
 listener.callback_key = key
-result = await sdk.agentos.register_open_tool({
+result = await sdk.agentos.register_opentool({
     "bundleId": welcome["bundleId"], "name": "Status", "version": "1.0.0",
     "port": listener.port, "callbackKey": key,
     "rpc": {"protocol": "opentool", "version": 2, "discovery": "runtime"},
 })
 ```
 
-`sdk.agentos.register_open_tool` sends `POST /appkit/opentool/register` with the subscription's bearer and returns a `toolId`. Callers use the regular ToolKit methods once the function is authorized. The bundle's `opentoolServers` field still declares daemon-managed dependencies.
+`sdk.agentos.register_opentool` sends `POST /appkit/opentool/register` with the subscription's bearer and returns a `toolId`. Callers use the regular ToolKit methods once the function is authorized. The bundle's `opentoolServers` field still declares daemon-managed dependencies.
 
 For `HEAD /opentool/version`, read `X-AgentOS-Challenge`, compute `X-AgentOS-Proof` with `compute_open_tool_proof(key, challenge)`, and return HTTP 204 keeping the connection open. On that connection, require `Authorization: Bearer <callbackKey>` for `/version`, `/load`, `/call`, and `/streamCall` under `/opentool`. The HTTP server must accept chunked request bodies. Keep the key in memory and disable it on subscription close, app shutdown, or registration failure. Generate a fresh key and register again after reconnecting.
 

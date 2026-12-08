@@ -60,7 +60,7 @@ async def test_register_uses_welcomed_subscription_even_after_bundle_switch():
         class Handler(AgentOSEventHandler):
             async def on_welcome(self, welcome):
                 await sdk.agentos.register_bundle({"bundleId": "com.example.other"})
-                result = await sdk.agentos.register_open_tool(REGISTRATION)
+                result = await sdk.agentos.register_opentool(REGISTRATION)
                 assert result == {"toolId": "app:com.example.status"}
                 with pytest.raises(ApiError, match="403"):
                     await sdk.agentos.registerOpenTool(REGISTRATION)
@@ -70,10 +70,10 @@ async def test_register_uses_welcomed_subscription_even_after_bundle_switch():
 
         await sdk.agentos.register_bundle({"bundleId": REGISTRATION["bundleId"]})
         with pytest.raises(RuntimeError, match="welcome"):
-            await sdk.agentos.register_open_tool(REGISTRATION)
+            await sdk.agentos.register_opentool(REGISTRATION)
         await sdk.agentos.subscribe(Handler())
         with pytest.raises(RuntimeError, match="welcome"):
-            await sdk.agentos.register_open_tool(REGISTRATION)
+            await sdk.agentos.register_opentool(REGISTRATION)
         assert posted == ["Bearer first", "Bearer first"]
 
 
@@ -89,8 +89,8 @@ async def test_registration_rejects_remote_gateway_and_redirect():
     ) as client:
         sdk = AgentOSSDK(http_client=client, base_url="https://external.example")
         with pytest.raises(ValueError, match="loopback"):
-            await sdk.appKit.register_open_tool("token", REGISTRATION)
+            await sdk.appKit.register_opentool("token", REGISTRATION)
         sdk = AgentOSSDK(http_client=client, base_url="http://127.0.0.1:8888")
         with pytest.raises(ApiError, match="redirect"):
-            await sdk.appKit.register_open_tool("token", REGISTRATION)
+            await sdk.appKit.register_opentool("token", REGISTRATION)
         assert paths == ["/appkit/opentool/register"]

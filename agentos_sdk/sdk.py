@@ -225,13 +225,13 @@ class AgentOSModule:
     async def register_bundle(self, bundle: Mapping[str, Any]) -> AccessToken:
         return await self._sdk.register_bundle(bundle)
 
-    async def register_open_tool(
+    async def register_opentool(
         self, registration: AppOpenToolRegistration
     ) -> AppOpenToolRegistrationResult:
         context = self._subscriptions.get(registration["bundleId"])
         if context is None:
             raise RuntimeError("Register the OpenTool after the bundle's AppKit welcome")
-        return await self._sdk.appKit.register_open_tool(context.token, registration)
+        return await self._sdk.appKit.register_opentool(context.token, registration)
 
     async def subscribe(self, handler: AgentOSEventHandler) -> None:
         context = await self._sdk._require_auth_context()
@@ -259,7 +259,7 @@ class AgentOSModule:
     getRoot = get_root
     getReady = get_ready
     registerBundle = register_bundle
-    registerOpenTool = register_open_tool
+    registerOpenTool = register_opentool
 
 
 class CronKitModule:

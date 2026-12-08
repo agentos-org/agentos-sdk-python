@@ -111,14 +111,14 @@ async with AgentOSSDK() as sdk:
 ```python
 key = generate_open_tool_callback_key()
 listener.callback_key = key
-result = await sdk.agentos.register_open_tool({
+result = await sdk.agentos.register_opentool({
     "bundleId": welcome["bundleId"], "name": "Status", "version": "1.0.0",
     "port": listener.port, "callbackKey": key,
     "rpc": {"protocol": "opentool", "version": 2, "discovery": "runtime"},
 })
 ```
 
-`sdk.agentos.register_open_tool` 用该订阅的 Bearer 调用 `POST /appkit/opentool/register`，成功返回 `toolId`。已有函数授权时，调用方可通过常规 ToolKit 接口使用它。`opentoolServers` 继续用于声明 Daemon 管理的依赖。
+`sdk.agentos.register_opentool` 用该订阅的 Bearer 调用 `POST /appkit/opentool/register`，成功返回 `toolId`。已有函数授权时，调用方可通过常规 ToolKit 接口使用它。`opentoolServers` 继续用于声明 Daemon 管理的依赖。
 
 在回调服务的 `HEAD /opentool/version` 中读取 `X-AgentOS-Challenge`，用 `compute_open_tool_proof(key, challenge)` 计算 `X-AgentOS-Proof`，返回 HTTP 204 并保持连接。后续同一连接上的 `/version`、`/load`、`/call`、`/streamCall`（均相对于 `/opentool`）必须验证 `Authorization: Bearer <callbackKey>`。HTTP 服务需要支持分块传输的请求体。订阅关闭、App 退出或注册失败时停用密钥。重连后生成新密钥并重新注册。密钥仅保存在内存中。
 

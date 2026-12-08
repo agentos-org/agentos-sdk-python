@@ -14,7 +14,7 @@ class AppKitClient:
     async def register_bundle(self, bundle: Mapping[str, Any]) -> AccessToken:
         return await self.api_client.request("/appkit/register", method="POST", data=dict(bundle))
 
-    async def register_open_tool(
+    async def register_opentool(
         self, bearer_token: str, registration: AppOpenToolRegistration
     ) -> AppOpenToolRegistrationResult:
         """Register a local listener with the token used to open its SSE subscription."""
@@ -43,4 +43,4 @@ class AppKitClient:
             yield event
 
     registerBundle = register_bundle
-    registerOpenTool = register_open_tool
+    registerOpenTool = register_opentool
