@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.0
+
+- Register an app-owned OpenTool on a loopback gateway with
+  `sdk.agentos.register_opentool()` after each AppKit welcome event. The
+  explicit-token client exposes the same operation as `sdk.appKit.register_opentool()`.
+- Use `generate_open_tool_callback_key()` to create a key for each subscription
+  and `compute_open_tool_proof()` to answer the gateway's callback challenge.
+
 ## 4.0.0
 
 - **Breaking change.** `list_models()` and `list_app_models()` expose
